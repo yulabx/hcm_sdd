@@ -48,7 +48,7 @@ Allocation Management 可能涉及 Provider Plugin，但僅限 Provider 在「�
 | Shared Allocation 數量 | 呈現已生效的共享配額筆數 | HCM Allocation |
 | Dedicated Assignment 數量 | 呈現已生效的專用資源池指派數量 | HCM Allocation |
 | Pending Request 數量 | 呈現待處理申請數量 | HCM Allocation Request |
-| 高風險 Shared Pool 數量 | 提醒共享資源池使用量偏高 | HCM Pool 與 Allocation |
+| 高風險 Shared Pool 數量 | 提醒共享資源池已分配配額或佔額偏高 | HCM Pool、Pool Quota、Pool reserved 與 Allocation |
 
 **Event**
 
@@ -91,7 +91,7 @@ Allocation Management 可能涉及 Provider Plugin，但僅限 Provider 在「�
 | Shared Allocation 清單 | 顯示每個 Shared Pool 已分配給哪些專案與系統 | HCM Allocation |
 | Dedicated Pool 清單 | 顯示可指派或已指派的專用資源池 | HCM Pool |
 | Dedicated Assignment 清單 | 顯示 Dedicated Pool 已指派給哪些專案與系統 | HCM Allocation |
-| Pool 容量與使用量 | 顯示 CPU、Memory、Disk 使用狀況 | HCM Pool 與 Allocation |
+| Pool 配額與容量 | 顯示 CPU、Memory、Disk 的 Pool Quota、Allocation Quota 與使用狀況 | HCM Pool 與 Allocation |
 | Cloud / Site / Env | 協助管理者判斷資源位置與用途 | HCM Cloud、Pool |
 
 **Event**
@@ -275,7 +275,7 @@ Allocation Management 可能涉及 Provider Plugin，但僅限 Provider 在「�
 
 ### 4.2 Shared Allocation 修改
 
-管理者可以修改已生效 Shared Allocation 的配額、Subnet 與 Provider Extension 資訊。修改後會影響該 Pool 的使用量統計，也會影響 VM Management 後續可使用的額度與網段。
+管理者可以修改已生效 Shared Allocation 的配額、Subnet 與 Provider Extension 資訊。修改後會影響 Allocation Quota、Quota Usage / Available，也會影響 VM Management 後續可使用的額度與網段。
 
 ### 4.3 Shared Allocation 解除
 
@@ -336,7 +336,7 @@ Provider Plugin 文件需說明：
 | --- | --- | --- |
 | Shared Allocation | VM Management | 決定專案與系統可從哪些 Shared Pool 建立 VM，以及可用配額 |
 | Dedicated Assignment | VM Management | 決定專案與系統可使用哪些 Dedicated Pool 建立 VM |
-| Allocation 狀態 | Resource Overview | 顯示 Pool 使用量與分配狀況 |
+| Allocation 狀態 | Resource Overview | 顯示 Pool Quota、Allocation Quota、Allocation quota usage 與 VM requested 分配狀況 |
 | Allocation 狀態 | Project Dimension | 顯示專案與系統的資源配置狀態 |
 | Request 完成狀態 | Apply History | 讓申請人看到申請已完成 |
 | Provider 附加資源狀態 | VM Management | 供後續建立 VM 時使用 Provider 需要的附加識別 |

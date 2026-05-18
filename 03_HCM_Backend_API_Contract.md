@@ -85,7 +85,31 @@
 | `POST /api/vms/:id/stop` | none | `VM` | VM 關機 | driver 不支援回 501 |
 | `GET /api/vms/events` | SSE | VM status events | 無 | SSE 狀態流 |
 
-## 8. Common Collection APIs
+## 8. Resource Accounting Contract
+
+HCM 容量模型以 `Physical / Quota / Reserved / Used` 為 Pool 主視角；`Requested` 只保留在 VM / 申請單層級表示原始規格。
+
+| 層級 | 欄位群 | 說明 |
+|---|---|---|
+| Pool Physical | `*_physical_*` | Provider 實體 / 可管理基準容量 |
+| Pool Quota | `*_quota_*` | Pool 可承諾上限；可等於 Physical，也可由 provider / HCM overcommit policy 得出 |
+| Pool Reserved | `*_reserved_*` | Pool 內已占用配額容量；由 provider 回報或 VM requested 依 HCM 佔額規則加總 |
+| Pool Used | `*_used_*` | Provider / metrics 實際使用量 |
+| VM Requested | `*_requested_*` | VM 規格 / 使用者申請量 |
+| VM Used | `*_used_*` | 單台 VM metrics，有接才填 |
+| Allocation Quota | `quota_*` | Project/System 在某 Pool 內的分配配額 |
+| Allocation Quota Usage | `quota_usage_*` | Allocation 底下 VM requested 加總，維持簡單口徑 |
+
+VM 建立與同步需遵守：
+
+1. VM requested 由使用者輸入、catalog、instance type 或 provider inventory 形成。
+2. Pool reserved 由 provider 佔額回報，或由 Pool 內 VM requested 加總。CPU / Memory 依 Cloud `reserved_calculation_scope` 決定全部 VM 或僅開機 VM；Disk 預設加總全部 VM disk requested。
+3. Allocation quota usage 維持簡單口徑，由 allocation 底下 VM requested 加總，不另外引入 allocation reserved。
+4. Allocation check 使用 `new_vm_requested <= allocation_quota - allocation_quota_usage`。
+5. Pool check 使用 `new_vm_reserved <= pool_quota - pool_reserved`。
+6. Used 只作監控顯示，不作為主要申請核准依據。
+
+## 9. Common Collection APIs
 
 | Collection | APIs |
 |---|---|
@@ -94,14 +118,14 @@
 | `pools` | `GET/POST/PUT/DELETE /api/pools`, `PATCH /api/pools/:id/toggle` |
 | `users` | `GET/POST/PUT/DELETE /api/users` |
 
-## 9. 非同步與錯誤處理原則
+## 10. 非同步與錯誤處理原則
 
 - `POST /api/cloud-connections/:id/sync` 為非同步 API，成功接收回 `202 accepted`。
 - 同步執行中的進度與錯誤需透過 `GET /api/cloud-connections/:id/sync-status` 查詢。
 - VM 開關機若 driver 不支援，回 `501`。
 - 通用錯誤格式以 `{ message }` 回傳。
 
-## 10. 待確認事項
+## 11. 待確認事項
 
 | 項目 | 說明 |
 |---|---|

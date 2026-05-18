@@ -2,7 +2,7 @@
 
 ## 1. 功能目的
 
-本功能為 HCM 的首頁儀表板，提供管理員全系統的容量統計與資源分布概況。透過圖表呈現已同步資源的總量、已配置量與實際使用量，協助管理員判斷是否需要擴充雲端資源。
+本功能為 HCM 的首頁儀表板，提供管理員全系統的容量統計與資源分布概況。透過圖表呈現 Pool Physical、Pool Quota、Reserved 與 Used，協助管理員判斷是否需要擴充雲端資源或調整可承諾上限。
 
 ## 2. 使用者與權限
 
@@ -18,7 +18,7 @@
 
 ```text
 +-----------------------------------------------------------------------+
-| 資源總覽                                      [已申請] [使用量] [重整資料 ↻] |
+| 資源總覽                                        [佔額] [使用量] [重整資料 ↻] |
 +-----------------------------------------------------------------------+
 | [ 全系統 CPU ]          [ 全系統 Memory ]        [ 全系統 Disk ]        |
 |    75% 使用中              60% 使用中              40% 使用中           |
@@ -37,14 +37,16 @@
 |---|---|---|
 | 全系統統計 | 顯示加總後的資源百分比 | `pools` collection 加總計算 |
 | Provider 分布 | 依雲端類型拆分顯示 | `pools` 依 `cloud` 分群加總 |
-| 資源視角切換 | 切換容量圖表分子語意：已申請或使用量 | 前端全域狀態，預設已申請 |
-| 容量百分比 | 依目前資源視角呈現分子佔總量比率 | `pool_provisioned / pool_total` 或 `pool_used / pool_total` |
+| 資源視角切換 | 切換容量圖表語意：佔額或使用量 | 前端全域狀態，預設佔額 |
+| 容量百分比 | 依目前資源視角呈現分子佔分母比率 | 佔額：`pool_reserved / pool_quota`；使用量：`pool_used / pool_physical` |
 
 ## 4. 主要業務資料異動流程
 
 ### 4.1 容量計算邏輯
-1.  **分母 (Total)**：來自於 Pool 的 `*_total_*` 欄位，例如 `cpu_total_millicores`、`mem_total_bytes`、`disk_total_bytes`。
-2.  **已申請視角 (Committed)**：分子使用 `*_provisioned_*`，用於查看已分配、已申請或已承諾出去的容量；此為預設視角。
-3.  **使用量視角 (Used)**：分子使用 `*_used_*`，用於查看 provider 回報的實際消耗量。
-4.  **視覺呈現**：百分比文字保留真實值；若已申請視角因 overcommit 超過 100%，bar 視覺寬度 capped 在 100%，並以警示色呈現。
-5.  **公有雲特殊性**：AWS 等公有雲 VPC 通常不提供 Total 容量，畫面上會顯示為 `N/A` 或僅顯示可取得的使用量。
+1.  **Physical 實體總量**：來自 provider 實體或可管理基準容量，例如 node allocatable、cluster total、VDC limit。
+2.  **Pool Quota 可承諾上限**：Pool 最多可承諾出去的容量，可等於 Physical，也可由 overcommit / provider policy / HCM policy 得出。
+3.  **佔額視角 (Reserved)**：分子使用 `*_reserved_*`，分母使用 `*_quota_*`；此為預設視角，用於查看 Pool 可承諾容量已被平台認定占掉多少。有明確平台佔額的 provider 直接使用同步回報值，例如 VCD 與 Harvester；其餘 provider 可由 VM requested 加總。CPU / Memory 依 Cloud `reserved_calculation_scope` 決定全部 VM 或僅開機 VM，Disk 預設加總全部 VM disk requested。
+4.  **使用量視角 (Used)**：分子使用 `*_used_*`，分母使用 `*_physical_*`；用於查看 provider / monitoring 回報的實際消耗量。
+   - Harvester Storage：佔額視角使用 `storageScheduled / ((storageMaximum - storageReserved) * over-provisioning)`；使用量視角使用 `(storageMaximum - storageAvailable) / storageMaximum`，對齊 Harvester Capacity Used。
+5.  **視覺呈現**：百分比文字保留真實值；若分子超過分母，bar 視覺寬度 capped 在 100%，並以警示色呈現。
+6.  **公有雲特殊性**：AWS 等公有雲 VPC 通常不提供 Physical 容量，畫面上可顯示為 `N/A`，或使用 HCM 管理者設定的 Pool Quota 呈現可申請容量。

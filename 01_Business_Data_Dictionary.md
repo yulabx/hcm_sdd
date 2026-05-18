@@ -54,8 +54,8 @@ HCM 需用統一單位呈現資源，避免 provider 原生單位混用。為了
 | HCM 申請 | 使用者填寫業務單位，前端需轉為 **Millicores** 或 **Bytes** 後送出 |
 | Provider 同步 | provider 原始單位需轉成 **Millicores** 或 **Bytes** 後存入 HCM 資料庫 |
 | API 回傳 | **不進行換算**，直接回傳資料庫中的原始 Millicores 或 Bytes |
-| 已申請百分比 | 前端使用 `*_provisioned_* / *_total_*` 原始單位計算以確保精確度 |
-| 使用量百分比 | 前端使用 `*_used_* / *_total_*` 原始單位計算以確保精確度 |
+| 佔額百分比 | 前端使用 `*_reserved_* / *_quota_*` 原始單位計算以確保精確度 |
+| 使用量百分比 | 前端使用 `*_used_* / *_physical_*` 原始單位計算以確保精確度 |
 
 ## 5. 主要資料定義
 
@@ -83,7 +83,7 @@ HCM 需用統一單位呈現資源，避免 provider 原生單位混用。為了
 | 同步狀態 | 尚未同步、同步中、成功、失敗 | 功能文件描述畫面呈現 |
 | 最後同步時間 | 最後一次同步完成時間 | 用於管理員判斷資料新鮮度 |
 | 同步範圍 | 可選的 pool / namespace / region 範圍 | 依 provider 能力決定 |
-| 是否允許配額超用 | VM 建立超出 Pool / Allocation 配額時是否仍允許建立 | `allow_quota_overcommit`；AWS / VCD 預設 false，vSphere / Harvester 預設 true |
+| 是否允許配額超用 | VM 建立超出 Pool Quota / Allocation Quota 時是否仍允許建立 | `allow_quota_overcommit`；正式規則需同時保留超用警示與審計紀錄 |
 
 ### 5.3 Pool
 
@@ -95,10 +95,10 @@ HCM 需用統一單位呈現資源，避免 provider 原生單位混用。為了
 | Site | 所屬站點或區域 | 用於總覽分層 |
 | Pool 類型 | shared 或 dedicated | 影響申請與分配方式 |
 | 環境 | Prod、UAT、SIT、DR 等 | 用於篩選與 VM 建立條件 |
-| CPU 總量 | 可管理 CPU 容量 | HCM 標準單位 |
-| CPU 已配置/已使用 | 已配置量與 provider 回報使用量分開保存 | `*_provisioned_*` 用於已申請視角，`*_used_*` 用於使用量視角 |
-| Memory 總量 | 可管理 Memory 容量 | GB |
-| Disk 總量 | 可管理 Disk 容量 | TB |
+| Physical 實體總量 | Provider 實體 / 可管理基準容量 | HCM 標準單位 |
+| Pool Quota 可承諾上限 | Pool 最多可承諾出去的容量 | 可等於 Physical，也可由 overcommit / provider policy / HCM policy 得出 |
+| Reserved 佔額 | HCM / provider 認定目前已占用的配額容量 | 用於容量申請、Pool 可申請餘額與 Pool bar 預設視角 |
+| Used 使用量 | Provider / monitoring 回報實際使用量 | 只做監控與營運觀察，不作為主要申請核准依據 |
 | 可用 Subnet | Pool 可使用的網路 | 由 Subnet 關聯 |
 | Provider 來源識別 | 對應 provider 原始資源 | 用於同步與 VM 操作 |
 
@@ -106,10 +106,10 @@ Pool 容量視角：
 
 | 視角 | 分子欄位 | 分母欄位 | 業務意義 |
 |---|---|---|---|
-| 已申請 | `cpu_provisioned_millicores`、`mem_provisioned_bytes`、`disk_provisioned_bytes` | `cpu_total_millicores`、`mem_total_bytes`、`disk_total_bytes` | 已分配、已申請或已承諾出去的容量 |
-| 使用量 | `cpu_used_millicores`、`mem_used_bytes`、`disk_used_bytes` | `cpu_total_millicores`、`mem_total_bytes`、`disk_total_bytes` | Provider 回報的實際消耗量 |
+| 佔額 | `cpu_reserved_millicores`、`mem_reserved_bytes`、`disk_reserved_bytes` | `cpu_quota_millicores`、`mem_quota_bytes`、`disk_quota_bytes` | HCM / provider 認定已占用容量佔 Pool 可承諾上限的比例 |
+| 使用量 | `cpu_used_millicores`、`mem_used_bytes`、`disk_used_bytes` | `cpu_physical_millicores`、`mem_physical_bytes`、`disk_physical_bytes` | Provider 回報的實際消耗量佔實體容量比例 |
 
-前端總覽類 bar 可切換上述兩種視角；新增 VM、Allocation 配額檢查仍以業務配額 / 已申請語意為主，不受總覽視角切換影響。
+前端總覽類 bar 可切換上述兩種視角。Pool 可申請餘額為 `quota - reserved`；新增 VM 的 Pool capacity check 需將 VM requested 換算成各資源 reserved 增量後扣 Pool Quota：CPU / Memory 依 Cloud `reserved_calculation_scope`，Disk 依 provider disk 佔額規則，預設計入全部 VM disk requested。Allocation check 維持簡單口徑，使用 VM requested 扣 Allocation Quota。
 
 ### 5.4 Subnet
 
@@ -175,7 +175,7 @@ Pool 容量視角：
 | System ID | 分配給哪個 System | 可依流程決定是否必填 |
 | Pool ID | 使用哪個資源池 | 必填 |
 | Allocation 類型 | shared quota 或 dedicated assignment | 影響 VM 可建立方式 |
-| CPU Quota | 可使用 CPU 額度 | HCM 標準單位 |
+| CPU Quota | 可使用 CPU 額度 | HCM 標準單位；Allocation Quota 是 Pool Quota 下切給 Project/System 的上限 |
 | Memory Quota | 可使用 Memory 額度 | GB |
 | Disk Quota | 可使用 Disk 額度 | TB |
 | 可用 Subnet | 此 allocation 可用網路 | 供 VM 建立 |
@@ -242,12 +242,12 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 
 | 類別 | 規則 |
 |---|---|
-| 欄位命名 | 目前前後端資料欄位以 snake_case 為主，例如 `pool_id`、`quota_mem_bytes`、`cpu_total_millicores` |
+| 欄位命名 | 目前前後端資料欄位以 snake_case 為主，例如 `pool_id`、`mem_quota_bytes`、`cpu_physical_millicores` |
 | ID 欄位 | 每個邏輯物件必須有 HCM 內部 `id` |
 | Provider 來源識別 | provider 原始識別統一保存在 `ref.id`（及必要的 `ref.*`）欄位，供同步、開關機、狀態追蹤使用 |
-| CPU | 資料庫統一使用 `_millicores` 結尾，例如 `cpu_total_millicores`；HCM 標準呈現以 Core / vCPU 表示 |
-| Memory | 資料庫統一使用 `_bytes` 結尾，例如 `mem_total_bytes` |
-| Disk | 資料庫統一使用 `_bytes` 結尾，例如 `disk_total_bytes` |
+| CPU | 資料庫統一使用 `_millicores` 結尾，例如 `cpu_physical_millicores`；HCM 標準呈現以 Core / vCPU 表示 |
+| Memory | 資料庫統一使用 `_bytes` 結尾，例如 `mem_physical_bytes` |
+| Disk | 資料庫統一使用 `_bytes` 結尾，例如 `disk_physical_bytes` |
 | 狀態欄位 | 必須使用本文件「標準狀態」章節列出的允許值，若 provider 需要額外狀態需先定義映射 |
 | 敏感欄位 | password、token、secret、refresh token 等不得在查詢 response 中明文回傳 |
 
@@ -269,6 +269,7 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 | `vmFormSchema` | object | 否 | VM 建立表單規則 |
 | `networkPolicy` | object | 否 | VM IP 與 Security Group 策略 |
 | `vmCatalog` | object | 否 | provider 預設 VM catalog，可被 pool catalog 覆蓋 |
+| `reserved_calculation_scope` | enum | 否 | CPU / Memory 佔額計算範圍：`all_vms` 表示全部 VM 規格納入 Pool reserved，`powered_on_vms` 表示只計入開機 VM；未填時預設 `powered_on_vms`；Disk 不套用此設定，因為 VM 關機不會釋放磁碟空間；VCD / Harvester 使用 provider 回報佔額，不套用此設定 |
 
 #### Cloud Connection
 
@@ -295,13 +296,17 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 | `type` | enum | 是 | `shared` 或 `dedicated` |
 | `site` | enum/string | 是 | 站點，例如 `primary`、`dr` |
 | `status` | enum | 是 | `active` 或 `inactive` |
-| `cpu_total_millicores` | number | 是 | CPU 總量，Millicores |
-| `cpu_provisioned_millicores` | number/null | 否 | CPU 已配置量，Millicores |
-| `mem_total_bytes` | number | 是 | Memory 總量，Bytes |
-| `mem_provisioned_bytes` | number/null | 否 | Memory 已配置量，Bytes |
+| `cpu_physical_millicores` | number | 是 | CPU 實體總量，Millicores |
+| `cpu_quota_millicores` | number | 是 | CPU 可承諾上限，Millicores |
+| `cpu_reserved_millicores` | number/null | 否 | CPU 佔額，Millicores；由 provider 回報或 VM requested 依 Cloud `reserved_calculation_scope` 加總 |
+| `cpu_used_millicores` | number/null | 否 | CPU 使用量（provider / metrics 回報），Millicores |
+| `mem_physical_bytes` | number | 是 | Memory 實體總量，Bytes |
+| `mem_quota_bytes` | number | 是 | Memory 可承諾上限，Bytes |
+| `mem_reserved_bytes` | number/null | 否 | Memory 佔額，Bytes；由 provider 回報或 VM requested 依 Cloud `reserved_calculation_scope` 加總 |
 | `mem_used_bytes` | number/null | 否 | Memory 已使用量（provider 回報），Bytes |
-| `disk_total_bytes` | number | 是 | Disk 總量，Bytes |
-| `disk_provisioned_bytes` | number/null | 否 | Disk 已配置量，Bytes |
+| `disk_physical_bytes` | number | 是 | Disk 實體總量，Bytes |
+| `disk_quota_bytes` | number | 是 | Disk 可承諾上限，Bytes |
+| `disk_reserved_bytes` | number/null | 否 | Disk 佔額，Bytes；由 provider 回報或全部 VM disk requested 加總；磁碟關機仍占容量，不受 `reserved_calculation_scope` 影響，provider 文件可覆寫規則 |
 | `disk_used_bytes` | number/null | 否 | Disk 已使用量（provider 回報），Bytes |
 | `subnet_ids` | string[] | 是 | 可用 subnet ID 清單 |
 | `allowed_vm_envs` | string[] | 否 | 可建立 VM 的環境，例如 Prod、UAT |
@@ -323,7 +328,7 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 | `site` | enum/string | 是 | 站點 |
 | `status` | enum | 是 | `active` 或 `inactive` |
 | `type` | string | 是 | subnet 業務用途 |
-| `pool_id` | string/null | 否 | 單一 pool 關聯，保留相容欄位 |
+| `pool_id` | string/null | 否 | 單一 pool 關聯 |
 | `pool_ids` | string[] | 否 | 多 pool 關聯 |
 | `extFields` | object | 否 | provider 或業務擴充欄位 |
 | `ref` | object | 否 | provider network 原始參照 |
@@ -424,6 +429,8 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 | `quota_cpu_millicores` | number | 是 | shared quota CPU，Millicores |
 | `quota_mem_bytes` | number | 是 | shared quota Memory Bytes |
 | `quota_disk_bytes` | number | 是 | shared quota Disk Bytes |
+| `quota_usage_*` | derived | 否 | 配額已用，Allocation 底下 VM requested 加總；建議 API / 前端衍生，不一定存 DB |
+| `quota_available_*` | derived | 否 | 剩餘配額，`quota - quota_usage`；建議 API / 前端衍生，不一定存 DB |
 | `allowed_subnet_ids` | string[] | 否 | 此 allocation 可用 subnet |
 | `namespace` | string/null | 否 | Harvester 等 provider 附加隔離資源 |
 | `namespace_status` | enum/null | 否 | `pending`、`ready`、`error` |
@@ -439,9 +446,12 @@ SDD 與後續開發應以本章邏輯資料模型為準；SQLite document store 
 | `pool_id` | string | 是 | 所屬 pool |
 | `alloc_id` | string/null | 否 | shared allocation ID |
 | `status` | enum | 是 | VM 標準狀態 |
-| `vcpu_millicores` | number | 是 | CPU Core / vCPU，Millicores |
-| `ram_bytes` | number | 是 | Memory Bytes |
-| `disk_bytes` | number | 是 | Disk Bytes |
+| `cpu_requested_millicores` | number | 否 | VM CPU 申請量，Millicores |
+| `mem_requested_bytes` | number | 否 | VM Memory 申請量，Bytes |
+| `disk_requested_bytes` | number | 否 | VM Disk 申請量，Bytes |
+| `cpu_used_millicores` | number/null | 否 | VM CPU 使用量，有 VM metrics 時才填 |
+| `mem_used_bytes` | number/null | 否 | VM Memory 使用量，有 VM metrics 時才填 |
+| `disk_used_bytes` | number/null | 否 | VM Disk 使用量，有 VM metrics 時才填 |
 | `disks` | array | 否 | 磁碟清單 |
 | `subnet_id` | string/null | 否 | 主要 subnet |
 | `ip` | string/null | 否 | 主要 IP |
@@ -546,7 +556,7 @@ flowchart TD
 
 | 項目 | 說明 |
 |---|---|
-| Pool 容量指標的百分比定義 | 需在 Resource Overview 文件中明確區分已配置、已使用、已申請 |
+| Pool 容量指標的百分比定義 | 已定義為 Physical / Quota / Reserved / Used；後續實作需與 Resource Overview 保持一致 |
 | Security Group 在非 AWS provider 的標準化程度 | 需由各 provider 文件說明 |
 | VM 修改與刪除是否納入本次業務範圍 | 舊需求有不支援描述，需與產品目標確認 |
 | viewer / project viewer 權限是否正式開放 | 若正式納入，需在 User and Role 文件補完整權限表 |

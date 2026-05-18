@@ -187,7 +187,7 @@ Apply Wizard 不直接呼叫 Provider 外部 API。畫面上可選擇的雲端�
 | 可用雲端 | 決定哪些雲端資源可被申請 | HCM Cloud Settings |
 | 可用 Dedicated Pool | 供使用者選擇專用資源池 | HCM Pool 資料 |
 | 可用 Shared Pool | 供使用者選擇共享資源池 | HCM Pool 資料 |
-| 已配置與待審資源 | 計算共享資源池剩餘可申請量 | HCM 配置資料與申請資料 |
+| 佔額與待審資源 | 計算共享資源池剩餘可申請量 | HCM Pool reserved、VM requested 依 HCM 佔額規則換算後佔額、Allocation Quota 與待審申請資料；CPU / Memory 可受 `reserved_calculation_scope` 影響，Disk 依 provider disk 佔額規則 |
 | Shared Pool 配額 | 記錄使用者本次申請的 CPU、Memory、Disk | 使用者輸入 |
 
 **Event**
@@ -329,7 +329,7 @@ Dedicated Pool 申請代表使用者希望將指定的專用資源池配置給�
 
 ### 4.4 Shared Pool 申請
 
-Shared Pool 申請代表使用者希望從共享資源池中取得部分資源。使用者需填寫 CPU、Memory、Disk 等配額，HCM 依據目前已配置、待處理申請與本次申請草稿，顯示剩餘可申請容量。
+Shared Pool 申請代表使用者希望從共享資源池中取得一段 Allocation Quota。使用者需填寫 CPU、Memory、Disk 等分配配額，HCM 依據 Pool Quota、目前已分配 Allocation Quota、待處理申請與本次申請草稿，顯示剩餘可分配容量。
 
 ## 5. Provider Plugin 掛點
 
@@ -363,7 +363,7 @@ Apply Wizard 不直接掛接 Provider Plugin，也不直接呼叫 Provider 外�
 | 申請歷程 | Apply History | 讓申請人查詢申請狀態 |
 | 專案資料 | Project Dimension | 若申請包含新專案，後續可能形成專案主檔 |
 | 系統資料 | Project/System 管理流程 | 若申請包含新系統，後續可能形成系統主檔 |
-| Pool 配置需求 | Resource Overview / Allocation Management | 呈現待處理與已配置資源狀態 |
+| Pool 申請與配額需求 | Resource Overview / Allocation Management | 呈現待處理、Allocation Quota、Pool reserved 與 VM requested 狀態 |
 
 ## 8. 決策紀錄
 

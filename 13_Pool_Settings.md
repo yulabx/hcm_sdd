@@ -22,7 +22,7 @@
 
 ```text
 +-----------------------------------------------------------------------+
-| 資源池管理                              [已申請] [使用量] [+ 新增資源池] |
+| 資源池管理                                [佔額] [使用量] [+ 新增資源池] |
 +-----------------------------------------------------------------------+
 | 篩選：[雲端類型 ▼] [狀態 ▼] [站點 ▼]                 [搜尋資源池名稱... Q] |
 +-----------------------------------------------------------------------+
@@ -42,7 +42,7 @@
 |---|---|---|
 | 資源池清單 | 顯示 Pool 基本資訊、模式與容量摘要 | `pools` collection |
 | 狀態 (active/inactive) | 以開關 (Toggle) 顯示目前是否可用於申請 | `pools.status` |
-| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的已申請或使用量 / 總量 | `pools.*_total_*`、`pools.*_provisioned_*`、`pools.*_used_*` |
+| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的佔額或使用量 | 佔額：`reserved / quota`；使用量：`used / physical` |
 | 雲端與站點 | 標示資源池所屬的 Provider 與 Site | `pools.cloud`, `pools.site` |
 
 **Event**
@@ -53,7 +53,7 @@
 | 編輯按鈕 | 點擊 | 進入資源池編輯頁面 | 查詢該 Pool 明細 | 否 | 跳轉至 3.2 編輯頁面 |
 | 新增資源池按鈕 | 點擊 | 手動建立非同步來源的 Pool | 建立 `pools` | 否 | 開啟新增表單彈窗 |
 | 刪除按鈕 | 點擊 | 移除資源池記錄 | 刪除 `pools` | 否 | 二次確認後移除，清單重新整理 |
-| 資源視角切換 | 點擊 | 切換清單容量摘要分子：已申請或使用量 | 讀取 `pools` 現有欄位 | 否 | 容量 bar 即時更新 |
+| 資源視角切換 | 點擊 | 切換清單容量摘要：佔額或使用量 | 讀取 `pools` physical/quota/reserved/used 欄位 | 否 | 容量 bar 即時更新 |
 
 ---
 
@@ -89,7 +89,8 @@
 | 顯示名稱 | 修改使用者在申請頁面看到的名稱 | `pools.name` |
 | 資源模式 | 決定此 Pool 走 Quota 分配 (Shared) 或整顆指派 (Dedicated) | `pools.type` |
 | 適用環境 | 限制此 Pool 僅能被選定環境的系統申請 | `pools.allowed_vm_envs` |
-| 資源容量欄位 | 人工校正或設定 Pool 的總容量限制 | `pools.cpu_total` 等 |
+| Physical 欄位 | 人工校正或檢視 provider 同步的實體容量 | `*_physical_*` |
+| Pool Quota 欄位 | 設定 Pool 可承諾上限 | `*_quota_*`；可由 physical × policy 產生，也可由管理者覆寫 |
 | 網段清單 | 顯示該 Cloud 下所有可選 Subnet 並供勾選 | `subnets` collection (需過濾 `cloud`) |
 | 已綁定網段 | 標示目前哪些 Subnet 已關聯至此 Pool | `pools.subnet_ids` |
 
@@ -131,4 +132,4 @@
 1.  **Apply Wizard (15)**：僅會顯示 `status='active'` 且 `allowed_vm_envs` 符合的 Pool 供使用者申請。
 2.  **Allocation Management (16)**：Admin 在分配資源時，僅能從已綁定的 Subnet 中選取分配給專案。
 3.  **VM Management (17)**：建立 VM 時的 Subnet 下拉選單受限於 Pool 的 `subnet_ids`。
-4.  **Resource Overview (10)**：以此功能的 `cpu_total` 等欄位作為 Dashboard容量計算的基準值 (Denominator)。
+4.  **Resource Overview (10)**：以此功能的 `*_physical_*` 與 `*_quota_*` 欄位作為 Dashboard 容量計算的基準值。
