@@ -30,7 +30,7 @@ HCM 中的 Cloud / Provider ID 可以是業務命名，例如 `cht-harvester`；
 | 同步網路 | 支援 | 外部 API 上下行與範例 | Sync Network Input | Network Sync Result | 5.3 同步 Network | Subnet |
 | 同步 VM 規格來源 | 支援 | Image Catalog 映射、功能畫面差異 | Sync VM Catalog Input | VM Catalog Result | 5.4 同步 Image | Pool Image Catalog |
 | 同步 VM 清單 | 支援 | VM 映射、VM 狀態映射 | Sync VM Inventory Input | VM Inventory Result | 5.7 同步 VM 清單 | VM |
-| Allocation 附加資源 | 支援 | 功能畫面差異、Namespace 狀態映射 | Allocation Extension Input | Allocation Extension Result | 5.5 Allocation 附加資源：Namespace | Allocation |
+| Allocation 附加資源 | 支援 | 功能畫面差異、Namespace / ResourceQuota 狀態映射 | Allocation Extension Input | Allocation Extension Result | 5.5 Allocation 附加資源：Namespace / ResourceQuota | Allocation |
 | 建立 VM | 支援 | 功能畫面差異、VM 映射 | Create VM Input | Create VM Result | 5.6 建立 VM | VM |
 | VM 開機 | 支援 | VM 狀態映射 | VM Power Input | VM Power Result | 5.9 VM 開機 / 關機 | VM |
 | VM 關機 | 支援 | VM 狀態映射 | VM Power Input | VM Power Result | 5.9 VM 開機 / 關機 | VM |
@@ -50,8 +50,8 @@ HCM 中的 Cloud / Provider ID 可以是業務命名，例如 `cht-harvester`；
 | VM Catalog Result | VirtualMachineImage | Image Catalog 映射 | `namespace/name` 成為 Image id；storageClassName 建立 VM 時需使用 |
 | Sync VM Inventory Input | Cloud Connection | 同步 VM 清單 | 同步全叢集所有 Namespace 的 VM |
 | VM Inventory Result | VirtualMachine、VirtualMachineInstance | VM 映射、同步 VM 清單 | VM/VMI 合併後轉成 HCM VM 狀態、IP、NIC、Disk |
-| Allocation Extension Input | Allocation、Project、System、namespace | Allocation 附加資源：Namespace | namespace 可由 HCM 建議，也可由管理者輸入；在 Allocation Configure / Execute 生效時建立或更新 |
-| Allocation Extension Result | Namespace 建立或更新結果 | Namespace 狀態映射 | 成功轉 `ready`，失敗轉 `error` 並回寫可讀訊息 |
+| Allocation Extension Input | Allocation、Project、System、namespace、quota | Allocation 附加資源：Namespace / ResourceQuota | namespace 可由 HCM 建議，也可由管理者輸入；在 Allocation Configure / Execute 生效時建立或更新 namespace 與 ResourceQuota |
+| Allocation Extension Result | Namespace / ResourceQuota 建立或更新結果 | Namespace 狀態映射 | 成功轉 `ready`，失敗轉 `error` 並回寫可讀訊息 |
 | Create VM Input | VM name、已生效 Allocation namespace、Image id、CPU、Memory、Disk、Subnet、Static IP | 建立 VM | VM 建立只使用 Allocation 已建立的 namespace，不在 VM 建立時才建立 namespace；會拆成 PVC、Secret、VirtualMachine 多個 API |
 | Create VM Result | namespace/name、初始狀態、IP | 建立 VM | 建立後初始狀態為 `provisioning`，後續由狀態追蹤更新 |
 | VM Power Input / Result | namespace/name、start/stop | VM 開機 / 關機 | 操作成功先回 `starting` 或 `stopping` |
@@ -94,7 +94,7 @@ Harvester 的差異集中在 Cloud Settings 的連線/同步、Allocation Manage
 | --- | --- | --- | --- | --- | --- |
 | Cloud Settings | Connection 表單 | 顯示 Cluster 設定語意 | Base URL、TLS Skip Verify、API Token | 可建立/更新連線 | Token 必須遮罩；自簽憑證可跳過 TLS |
 | Cloud Settings | 同步資料 Wizard | Template Step 顯示為 Image | 同步 VirtualMachineImage | 可同步 Pool、Network、Image、VM | Security Group 不適用 |
-| Allocation Management | Shared Allocation 表單 | 顯示 Provider Extension 區塊 | Namespace 欄位與 namespace 狀態 | 可填寫或使用建議 namespace；Configure / Execute 生效時建立或更新 namespace | namespace 需符合 Kubernetes 命名規則 |
+| Allocation Management | Shared Allocation 表單 | 顯示 Provider Extension 區塊 | Namespace 欄位、quota 與 namespace 狀態 | 可填寫或使用建議 namespace；Configure / Execute 生效時建立或更新 namespace 與 ResourceQuota | namespace 需符合 Kubernetes 命名規則 |
 | VM Management | VM 建立表單 | 顯示 Image 選項 | Image 來源為 Pool Image Catalog | 可建立 VM | Image 若為 legacy 需提示是否可用 |
 | VM Management | Network / Security Group | 不顯示 Harvester 原生 Security Group 選項 | Network 來自 Harvester Subnet | 可選 IP 模式與網路 | Harvester 不支援 AWS Security Group |
 | VM Management | VM 操作 | 支援 Start / Stop / 狀態追蹤 | instanceId 需帶 namespace/name | 可開機、關機、查詢狀態 | 操作結果以 KubeVirt 狀態回寫 HCM |
@@ -171,6 +171,15 @@ Harvester 不需要額外登入換 token。HCM 使用 Connection 表單保存的
 
 #### 5.2.2 上下行範例
 
+同步 Pool 為三類 API 並行呼叫，分別取 Node 容量、Longhorn Disk 容量、Overcommit 設定：
+1. 取得 Cluster Node CPU / Memory
+2. 取得 Longhorn Disk 容量（多版本 fallback）
+3. 取得 Overcommit 設定（多來源 fallback）
+
+#### Step 1: 取得 Cluster Node CPU / Memory
+
+對應 API 清單 序號 1。
+
 **上行 Request 範例：**
 
 ```http
@@ -201,7 +210,11 @@ Authorization: Bearer <masked>
 }
 ```
 
-**上行 Request 範例（Longhorn Nodes）：**
+#### Step 2: 取得 Longhorn Disk 容量
+
+對應 API 清單 序號 2a / 2b / 2c / 2d，依序 fallback，第一個成功即採用。
+
+**上行 Request 範例：**
 
 ```http
 GET {baseUrl}/apis/longhorn.io/v1beta2/nodes
@@ -237,7 +250,11 @@ Authorization: Bearer <masked>
 }
 ```
 
-**上行 Request 範例（Overcommit Settings）：**
+#### Step 3: 取得 Overcommit 設定
+
+對應 API 清單 序號 3a / 3b / 3c / 3d，依序 fallback，第一個成功即採用。
+
+**上行 Request 範例（Harvester 來源，序號 3a）：**
 
 ```http
 GET {baseUrl}/apis/harvesterhci.io/v1beta1/settings/overcommit-config
@@ -253,7 +270,14 @@ Authorization: Bearer <masked>
 }
 ```
 
-或（Longhorn 替代方式）：
+**上行 Request 範例（Longhorn 替代來源，序號 3c）：**
+
+```http
+GET {baseUrl}/apis/longhorn.io/v1beta2/namespaces/longhorn-system/settings/storage-over-provisioning-percentage
+Authorization: Bearer <masked>
+```
+
+**下行 Response 範例：**
 
 ```json
 {
@@ -442,9 +466,19 @@ Authorization: Bearer <masked>
 | `storage_class` | status.storageClassName | 建立 VM 的 root disk PVC 時使用；若為空則在建立 VM 時補查 |
 | `image_type` | metadata.labels['harvesterhci.io/image-type'] | 必填；取值 `iso`、`raw` 等；若無值則存儲空字符串 |
 
-### 5.5 Allocation 附加資源：Namespace
+### 5.5 Allocation 附加資源：Namespace / ResourceQuota
 
-Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確認 namespace 存在。若不存在，建立 namespace；若已存在，補上 HCM 管理 label。
+Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確認 namespace 存在，並以 Allocation quota 建立或更新同 namespace 的 Kubernetes `ResourceQuota`。Namespace 用於隔離 Project / System 的 VM；`ResourceQuota` 用於把 HCM 分配配額落到 Harvester / Kubernetes 層，避免 namespace 內 VM 的 request 超出分配額度。
+
+本段的 quota 是 **Allocation Quota / 分配配額**，不是 VM requested、平台保留量或實際使用量。欄位來源如下：
+
+| HCM 欄位 | Kubernetes ResourceQuota hard | 單位換算 |
+| --- | --- | --- |
+| `quota_cpu_millicores` | `requests.cpu` | 例如 `4000` -> `4000m` |
+| `quota_mem_bytes` | `requests.memory` | 以 bytes 字串寫入 |
+| `quota_disk_bytes` | `requests.storage` | 以 bytes 字串寫入 |
+
+若舊資料只提供 `quota_cpu`、`quota_mem_gb`、`quota_disk_tb`，Backend 需先正規化為 millicores / bytes，再寫入 `ResourceQuota`。
 
 #### 5.5.1 API 清單
 
@@ -454,10 +488,28 @@ Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確�
 | 2 | POST | `{baseUrl}/api/v1/namespaces` | namespace 不存在時建立 | Namespace payload | 建立結果 |
 | 3 | GET | `{baseUrl}/api/v1/namespaces/{namespace}` | POST race 或既有 namespace 時取得最新版 | 無 body | `metadata.resourceVersion`、`labels`、`annotations` |
 | 4 | PUT | `{baseUrl}/api/v1/namespaces/{namespace}` | namespace 已存在時補 HCM label | Namespace payload，含 resourceVersion | 更新結果 |
+| 5 | GET | `{baseUrl}/api/v1/namespaces/{namespace}/resourcequotas/hcm-allocation-quota` | 檢查 HCM ResourceQuota 是否存在 | 無 body | `metadata.resourceVersion`、`spec.hard` |
+| 6 | POST | `{baseUrl}/api/v1/namespaces/{namespace}/resourcequotas` | ResourceQuota 不存在時建立 | ResourceQuota payload | 建立結果 |
+| 7 | PUT | `{baseUrl}/api/v1/namespaces/{namespace}/resourcequotas/hcm-allocation-quota` | ResourceQuota 已存在時更新配額 | ResourceQuota payload，含 resourceVersion | 更新結果 |
 
 #### 5.5.2 上下行範例
 
-**上行 Request 範例（POST）：**
+Allocation 附加資源建立為兩階段流程，每階段都採 GET 確認 → 不存在則 POST 建立、已存在則 PUT 更新：
+1. 確認 / 建立 / 更新 Namespace
+2. 確認 / 建立 / 更新 ResourceQuota
+
+#### Step 1: 確認 / 建立 / 更新 Namespace
+
+對應 API 清單 序號 1-4。先 GET 確認是否存在；不存在則 POST 建立，已存在則以 GET 取得最新 `resourceVersion` 後 PUT 補上 HCM label。
+
+**上行 Request 範例（GET，序號 1 / 3 確認狀態）：**
+
+```http
+GET {baseUrl}/api/v1/namespaces/erp-web
+Authorization: Bearer <masked>
+```
+
+**上行 Request 範例（POST，序號 2 namespace 不存在時建立）：**
 
 ```http
 POST {baseUrl}/api/v1/namespaces
@@ -480,7 +532,7 @@ Content-Type: application/json
 }
 ```
 
-**上行 Request 範例（PUT）：**
+**上行 Request 範例（PUT，序號 4 namespace 已存在時補 HCM label）：**
 
 ```http
 PUT {baseUrl}/api/v1/namespaces/erp-web
@@ -524,11 +576,102 @@ Content-Type: application/json
 }
 ```
 
+#### Step 2: 確認 / 建立 / 更新 ResourceQuota
+
+對應 API 清單 序號 5-7。先 GET 確認 `hcm-allocation-quota` 是否存在；不存在則 POST 建立，已存在則 PUT 更新 `spec.hard`。
+
+**上行 Request 範例（GET，序號 5 確認狀態）：**
+
+```http
+GET {baseUrl}/api/v1/namespaces/erp-web/resourcequotas/hcm-allocation-quota
+Authorization: Bearer <masked>
+```
+
+**上行 Request 範例（POST，序號 6 ResourceQuota 不存在時建立）：**
+
+```http
+POST {baseUrl}/api/v1/namespaces/erp-web/resourcequotas
+Authorization: Bearer <masked>
+Content-Type: application/json
+```
+
+```json
+{
+  "apiVersion": "v1",
+  "kind": "ResourceQuota",
+  "metadata": {
+    "name": "hcm-allocation-quota",
+    "namespace": "erp-web",
+    "labels": {
+      "app.kubernetes.io/managed-by": "hcm"
+    }
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "4000m",
+      "requests.memory": "8589934592",
+      "requests.storage": "1099511627776"
+    }
+  }
+}
+```
+
+**上行 Request 範例（PUT，序號 7 ResourceQuota 已存在時更新）：**
+
+```http
+PUT {baseUrl}/api/v1/namespaces/erp-web/resourcequotas/hcm-allocation-quota
+Authorization: Bearer <masked>
+Content-Type: application/json
+```
+
+```json
+{
+  "apiVersion": "v1",
+  "kind": "ResourceQuota",
+  "metadata": {
+    "name": "hcm-allocation-quota",
+    "namespace": "erp-web",
+    "resourceVersion": "234567",
+    "labels": {
+      "app.kubernetes.io/managed-by": "hcm"
+    }
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "4000m",
+      "requests.memory": "8589934592",
+      "requests.storage": "1099511627776"
+    }
+  }
+}
+```
+
+**下行 Response 範例：**
+
+```json
+{
+  "metadata": {
+    "name": "hcm-allocation-quota",
+    "namespace": "erp-web",
+    "resourceVersion": "234568"
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "4000m",
+      "requests.memory": "8589934592",
+      "requests.storage": "1099511627776"
+    }
+  }
+}
+```
+
+若 Allocation quota 為 0 或未填，該資源項目不寫入 `hard`；若三個資源都沒有有效 quota，則不建立 ResourceQuota。
+
 #### 5.5.3 掛載點輸出
 
 | 標準輸出欄位（Allocation Extension Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
-| `namespace_status` | namespace 建立/更新操作結果 | 成功時回寫 `ready`（GET/POST/PUT 成功）；失敗時回寫 `error` |
+| `namespace_status` | namespace 與 ResourceQuota 建立/更新操作結果 | 成功時回寫 `ready`（Namespace 與 ResourceQuota upsert 成功）；失敗時回寫 `error` |
 | `namespace` | namespace 名稱 | 原值保留；與輸入相同 |
 | `namespace_error` | 失敗時的錯誤訊息 | 儲存可讀錯誤摘要；成功時為空 |
 
