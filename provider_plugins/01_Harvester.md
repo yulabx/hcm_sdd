@@ -160,7 +160,7 @@ Harvester 不需要額外登入換 token。HCM 使用 Connection 表單保存的
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | GET | `{baseUrl}/api/v1/nodes` | 取得 Cluster Node CPU / Memory | 無 body | `items[].status.allocatable.cpu`、`items[].status.allocatable.memory`、`items[].metadata.annotations["management.cattle.io/pod-requests"]` |
-| 2a | GET | `{baseUrl}/apis/longhorn.io/v1beta2/nodes` | 取得 Longhorn disk 容量 | 無 body | `items[].status.diskStatus.*.storageMaximum`、`storageScheduled` |
+| 2a | GET | `{baseUrl}/apis/longhorn.io/v1beta2/nodes` | 取得 Longhorn disk 容量 | 無 body | `items[].status.diskStatus.*.storageMaximum`、`storageAvailable`、`storageScheduled` |
 | 2b | GET | `{baseUrl}/apis/longhorn.io/v1beta2/namespaces/longhorn-system/nodes` | 2a 無資料時的替代 URL | 無 body | 同 2a |
 | 2c | GET | `{baseUrl}/apis/longhorn.io/v1beta1/nodes` | v1beta2 不可用時的替代 URL | 無 body | 同 2a |
 | 2d | GET | `{baseUrl}/apis/longhorn.io/v1beta1/namespaces/longhorn-system/nodes` | v1beta1 namespace 版本替代 URL | 無 body | 同 2a |
@@ -168,13 +168,15 @@ Harvester 不需要額外登入換 token。HCM 使用 Connection 表單保存的
 | 3b | GET | `{baseUrl}/v1/harvester/settings/overcommit-config` | 3a 無資料時的替代 URL | 無 body | storage overcommit percentage |
 | 3c | GET | `{baseUrl}/apis/longhorn.io/v1beta2/namespaces/longhorn-system/settings/storage-over-provisioning-percentage` | 取得 Longhorn over provisioning 設定 | 無 body | `value` |
 | 3d | GET | `{baseUrl}/apis/longhorn.io/v1beta1/namespaces/longhorn-system/settings/storage-over-provisioning-percentage` | v1beta1 替代 URL | 無 body | `value` |
+| 4 | GET | `{baseUrl}/apis/metrics.k8s.io/v1beta1/nodes` | 取得 Node 實際使用量 | 無 body | `items[].usage.cpu`、`items[].usage.memory`；若 metrics server 未安裝可為 null |
 
 #### 5.2.2 上下行範例
 
-同步 Pool 為三類 API 並行呼叫，分別取 Node 容量、Longhorn Disk 容量、Overcommit 設定：
+同步 Pool 為四類 API 並行呼叫，分別取 Node 容量、Longhorn Disk 容量、Overcommit 設定、Node Metrics：
 1. 取得 Cluster Node CPU / Memory
 2. 取得 Longhorn Disk 容量（多版本 fallback）
 3. 取得 Overcommit 設定（多來源 fallback）
+4. 取得 Node Metrics（可選）
 
 #### Step 1: 取得 Cluster Node CPU / Memory
 
@@ -241,6 +243,7 @@ Authorization: Bearer <masked>
         "diskStatus": {
           "disk-1": {
             "storageMaximum": 107374182400,
+            "storageAvailable": 80530636800,
             "storageScheduled": 21474836480
           }
         }
@@ -288,24 +291,55 @@ Authorization: Bearer <masked>
 
 #### 5.2.3 掛載點輸出
 
+Harvester Pool Sync Result 在 HCM 需輸出為 `physical / quota / reserved / used` 四組標準欄位。CPU / Memory 的 Quota 目前預設等於 Physical；Storage 因 Longhorn 有 reserved disk 與 over-provisioning 設定，Physical 與 Quota 需分開處理。
+
+Storage 欄位公式如下：
+
+| HCM 欄位 | Harvester / Longhorn 來源公式 | 對應 UI 視角 |
+| --- | --- | --- |
+| `disk_physical_bytes` | `sum(storageMaximum)` | 使用量視角分母，對齊 Harvester Capacity Used |
+| `disk_quota_bytes` | `sum(storageMaximum - storageReserved) * storage_over_provisioning_percentage / 100` | 佔額視角分母，也就是可承諾上限 |
+| `disk_reserved_bytes` | `sum(storageScheduled)` | 佔額視角分子，對齊 Harvester / Longhorn 已排程容量 |
+| `disk_used_bytes` | `sum(storageMaximum - storageAvailable)` | 使用量視角分子，對齊 Harvester Capacity Used |
+
+因此 Storage 的佔額比例與使用量比例不可共用同一組分母：
+
+- 佔額比例：`disk_reserved_bytes / disk_quota_bytes`
+- 使用量比例：`disk_used_bytes / disk_physical_bytes`
+
+CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics server 或 API 不可用，`*_used_*` 可為 null，不能以 reserved / pod-requests 代用。
+
+| HCM 欄位 | Harvester / Kubernetes 來源公式 | 對應 UI 視角 |
+| --- | --- | --- |
+| `cpu_used_millicores` | `sum(metrics.k8s.io nodes[].usage.cpu)`，換算為 millicores | 使用量視角分子 |
+| `mem_used_bytes` | `sum(metrics.k8s.io nodes[].usage.memory)`，換算為 bytes | 使用量視角分子 |
+
 | 標準輸出欄位（Pool Sync Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
 | `provider_pool_id` | Base URL host hash | 必填；Harvester 以整個 Cluster 作為一個 Pool；由 Connection Base URL 推導，格式 `harvester-cluster-{host-hash}` |
 | `name` | Base URL host | 必填；Pool 名稱；由 Connection Base URL host 提取 |
-| `cpu_total` | `status.allocatable.cpu`（無則 `capacity.cpu`） | 需對齊基礎單位 (Millicores) |
-| `cpu_provisioned` | `annotations['management.cattle.io/pod-requests'].cpu` | 需對齊基礎單位 (Millicores) |
-| `memory_total_bytes` | `status.allocatable.memory` | 需對齊基礎單位 (Bytes) |
-| `memory_provisioned_bytes` | `annotations['management.cattle.io/pod-requests'].memory` | 需對齊基礎單位 (Bytes) |
-| `disk_total_bytes` | Longhorn nodes 容量 | 需對齊基礎單位 (Bytes) |
-| `disk_provisioned_bytes` | Longhorn nodes 已調度量 | 需對齊基礎單位 (Bytes) |
+| `cpu_physical_millicores` | `status.allocatable.cpu`（無則 `capacity.cpu`） | 需對齊基礎單位 (Millicores) |
+| `cpu_quota_millicores` | 預設同 `cpu_physical_millicores` | Pool 可承諾上限；若未來 HCM policy 支援 CPU overcommit 再調整 |
+| `cpu_reserved_millicores` | `metadata.annotations["management.cattle.io/pod-requests"].cpu` | Harvester / Kubernetes 同步回來的 CPU 佔額 |
+| `mem_physical_bytes` | `status.allocatable.memory` | 需對齊基礎單位 (Bytes) |
+| `mem_quota_bytes` | 預設同 `mem_physical_bytes` | Pool 可承諾上限；若未來 HCM policy 支援 Memory overcommit 再調整 |
+| `mem_reserved_bytes` | `metadata.annotations["management.cattle.io/pod-requests"].memory` | Harvester / Kubernetes 同步回來的 Memory 佔額 |
+| `disk_physical_bytes` | Longhorn `storageMaximum` | Storage 實體容量，作為 Used 視角分母，對齊 Harvester Capacity Used 的分母 |
+| `disk_quota_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | Pool 可承諾上限，作為 Reserved / Allocated 視角分母 |
+| `disk_reserved_bytes` | Longhorn `storageScheduled` | Longhorn 同步回來的 Storage 佔額 |
+| `cpu_used_millicores` | `metrics.k8s.io/v1beta1/nodes items[].usage.cpu` | 將 Kubernetes CPU quantity 加總後換算為 millicores；若未接 metrics 可為 null，不以 pod-requests 代用 |
+| `mem_used_bytes` | `metrics.k8s.io/v1beta1/nodes items[].usage.memory` | 將 Kubernetes memory quantity 加總後換算為 bytes；若未接 metrics 可為 null，不以 pod-requests 代用 |
+| `disk_used_bytes` | Longhorn `storageMaximum - storageAvailable` | 若未取得 `storageAvailable` 可為 null，不以 `storageScheduled` 代用 |
 | `ref.id` | Base URL host hash | 重複同步識別既有 Pool；由 Connection Base URL 推導，格式 `harvester-cluster-{host-hash}` |
 | `ref.name` | Base URL host | 備援識別；由 Connection Base URL host 提取 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 Pool |
-| `ref.sync_meta` | Pool 同步摘要，單位遵循原始格式（CPU: millicore/core, Memory: Ki/Mi/Gi, Storage: bytes） | 存儲原始值；包含 `cpu_total`、`cpu_allocated`、`memory_total`、`memory_allocated`、`storage_maximum_bytes`、`storage_reserved_bytes`、`storage_scheduled_bytes`、`storage_overcommit_percentage`；不包含計算結果（GB、Core 轉換） |
+| `ref.sync_meta` | Pool 同步摘要，單位遵循原始格式（CPU: millicore/core, Memory: Ki/Mi/Gi, Storage: bytes） | 存儲原始值；包含 `cpu_total`、`cpu_allocated/pod_requests`、`memory_total`、`memory_allocated/pod_requests`、`memory_used_bytes`、`storage_maximum_bytes`、`storage_reserved_bytes`、`storage_available_bytes`、`storage_scheduled_bytes`、`storage_used_bytes`、`storage_overcommit_percentage`；不包含 UI 轉換結果 |
 
 **注意事項：**
-- nodes、Longhorn nodes、overcommit settings 三類 API 並行呼叫
+- nodes、Longhorn nodes、overcommit settings、Node metrics 四類 API 並行呼叫
 - Longhorn nodes 與 overcommit settings 各自依序 fallback，第一個成功即採用
+- Node metrics 為 optional，若 metrics API 不可用，CPU / Memory `*_used_*` 可為 null，不應阻斷 Pool 同步
+- Harvester Storage 的佔額與使用量分母不同：佔額分母為 Disk Quota，使用量分母為 Disk Physical。Disk Physical 對齊 Harvester Capacity Used 的 `storageMaximum`，Disk Quota 則套用 Longhorn reserved 與 over-provisioning。
 - Overcommit 設定來源 API（優先級順序）：
   1. `/apis/harvesterhci.io/v1beta1/settings/overcommit-config` → 解析 JSON `{storage: <percentage>}`
   2. `/v1/harvester/settings/overcommit-config` → 同上
@@ -470,7 +504,7 @@ Authorization: Bearer <masked>
 
 Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確認 namespace 存在，並以 Allocation quota 建立或更新同 namespace 的 Kubernetes `ResourceQuota`。Namespace 用於隔離 Project / System 的 VM；`ResourceQuota` 用於把 HCM 分配配額落到 Harvester / Kubernetes 層，避免 namespace 內 VM 的 request 超出分配額度。
 
-本段的 quota 是 **Allocation Quota / 分配配額**，不是 VM requested、平台保留量或實際使用量。欄位來源如下：
+本段的 quota 是 **Allocation Quota / 分配配額**，不是 Pool Quota、VM Requested 或實際使用量。欄位來源如下：
 
 | HCM 欄位 | Kubernetes ResourceQuota hard | 單位換算 |
 | --- | --- | --- |
@@ -478,7 +512,7 @@ Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確�
 | `quota_mem_bytes` | `requests.memory` | 以 bytes 字串寫入 |
 | `quota_disk_bytes` | `requests.storage` | 以 bytes 字串寫入 |
 
-若舊資料只提供 `quota_cpu`、`quota_mem_gb`、`quota_disk_tb`，Backend 需先正規化為 millicores / bytes，再寫入 `ResourceQuota`。
+Backend 寫入 `ResourceQuota` 前，需先將 HCM Allocation Quota 正規化為 millicores / bytes。
 
 #### 5.5.1 API 清單
 

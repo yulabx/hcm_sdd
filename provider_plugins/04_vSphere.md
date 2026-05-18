@@ -136,7 +136,7 @@ Authorization: Bearer <masked>
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{baseUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes`、`provisioned_storage_bytes` |
+| 1 | GET | `{baseUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes` |
 
 #### 5.2.2 上下行範例
 
@@ -163,8 +163,7 @@ Accept: application/json
       "total_storage_bytes": 2199023255552,
       "free_storage_bytes": 1099511627776,
       "used_storage_bytes": 1099511627776,
-      "uncommitted_storage_bytes": 412316860416,
-      "provisioned_storage_bytes": 1511828488192
+      "uncommitted_storage_bytes": 412316860416
     }
   ]
 }
@@ -176,15 +175,18 @@ Accept: application/json
 | --- | --- | --- |
 | `provider_pool_id` | `cluster_ref` | 必填；vSphere Cluster reference |
 | `name` | `name` | 必填；Cluster 名稱 |
-| `cpu_total_millicores` | `total_cpu_mhz` | 單位為 MHz；以 `cpu_mhz_per_core` 換算為 Millicores |
+| `cpu_physical_millicores` | `total_cpu_mhz` | 單位為 MHz；以 `cpu_mhz_per_core` 換算為 Millicores |
+| `cpu_quota_millicores` | 預設同 `cpu_physical_millicores` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `cpu_reserved_millicores` | `/vms records[].cpu_count` 依 Cloud `reserved_calculation_scope` 加總 | VM configured vCPU 加總；預設僅計入開機 VM；`cpu_count * 1000` |
 | `cpu_used_millicores` | `used_cpu_mhz` | vSphere 實際使用 CPU；單位為 MHz，換算為 Millicores |
-| `cpu_provisioned_millicores` | `/vms records[].cpu_count` 加總 | VM 已配置 vCPU 加總；`cpu_count * 1000` |
-| `mem_total_bytes` | `total_memory_bytes` | 原始單位即為 **Bytes** |
+| `mem_physical_bytes` | `total_memory_bytes` | 原始單位即為 **Bytes** |
+| `mem_quota_bytes` | 預設同 `mem_physical_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `mem_reserved_bytes` | `/vms records[].memory_bytes` 依 Cloud `reserved_calculation_scope` 加總 | VM configured Memory 加總；預設僅計入開機 VM |
 | `mem_used_bytes` | `used_memory_bytes` | vSphere 實際使用 Memory；介接服務轉出的 **Bytes** |
-| `mem_provisioned_bytes` | `/vms records[].memory_bytes` 加總 | VM 已配置 Memory 加總 |
-| `disk_total_bytes` | `total_storage_bytes` | 原始單位即為 **Bytes** |
+| `disk_physical_bytes` | `total_storage_bytes` | 原始單位即為 **Bytes** |
+| `disk_quota_bytes` | 預設同 `disk_physical_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `disk_reserved_bytes` | `/vms records[].disk_capacity_bytes` 加總 | VM configured Disk 加總；磁碟通常關機仍占容量 |
 | `disk_used_bytes` | `used_storage_bytes` | vSphere 實際已使用 Storage；若來源缺值，HCM fallback 為 `total_storage_bytes - free_storage_bytes` |
-| `disk_provisioned_bytes` | `provisioned_storage_bytes` | VM 已配置 / 已承諾 Storage；可大於 `disk_total_bytes` |
 | `ref.id` | `cluster_ref`（如 `domain-c1`） | 重複同步識別既有 Pool |
 | `ref.name` | Cluster 名稱 | 備援識別 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 Pool |
@@ -193,7 +195,7 @@ Accept: application/json
 | `ref.sync_meta.cpu_used_mhz` | `used_cpu_mhz` | 保留原始 MHz 值供換算調整 |
 | `ref.sync_meta.cpu_mhz_per_core` | HCM 手動校正值優先；首次同步預設 `2000` | vSphere 介接 API 不回報 MHz/Core 時，Admin 可在 Cloud Initialization 手動輸入；後續同步不得覆蓋回預設值 |
 
-> UI 資源條顯示規則：Pool bar 支援「已申請」與「使用量」兩種視角。已申請視角使用 `*_provisioned_* / *_total_*`，vSphere 的 CPU / Memory provisioned 由 VM 清單加總，Storage provisioned 使用 `/clusters` 的 `provisioned_storage_bytes`；使用量視角使用 `*_used_* / *_total_*`，來源為 `/clusters` 的 CPU、Memory、Storage used 欄位。vSphere 已申請量可能因 overcommit 大於總量，UI 需保留真實百分比並將 bar 寬度 capped 在 100%。
+> UI 資源條顯示規則：Pool bar 支援「佔額」與「使用量」兩種視角。佔額視角使用 `*_reserved_* / *_quota_*`；vSphere CPU / Memory reserved 由 VM 清單 configured spec 依 Cloud `reserved_calculation_scope` 加總，Disk reserved 加總全部 VM configured disk，因為關機不釋放磁碟空間。使用量視角使用 `*_used_* / *_physical_*`，來源為 `/clusters` 的 CPU、Memory、Storage used 欄位。
 
 ### 5.3 同步 Network
 
@@ -286,7 +288,7 @@ Accept: application/json
 | `name` | `name` | 必填；Template 名稱 |
 | `default_cpu` | `cpu_count` | 需對齊基礎單位 (Millicores) |
 | `default_memory_bytes` | `memory_bytes` | 介接服務轉出的 **Bytes** |
-| `default_disk_bytes` | `disk_total_bytes` | 原始單位即為 **Bytes** |
+| `default_disk_bytes` | `disk_capacity_bytes` | 原始單位即為 **Bytes** |
 
 ### 5.5 同步 VM 清單
 
@@ -349,7 +351,7 @@ Accept: application/json
 | `status` | `records[].power_state` | 必填；需先轉成 HCM 標準狀態（如 `poweredOn` -> `running`） |
 | `cpu` | `records[].cpu_count` | 需對齊基礎單位 (Millicores) |
 | `ram` | `records[].memory_bytes` | 介接服務轉出的 **Bytes** |
-| `disk` | `records[].disk_total_bytes` | 原始單位即為 **Bytes** |
+| `disk` | `records[].disk_capacity_bytes` | 原始單位即為 **Bytes** |
 | `ip` | `records[].primary_ip` | 主要 IP |
 | `hostname` | `records[].name` 或 guest hostname（若有） | 無獨立 hostname 欄位時可回退名稱 |
 | `nics` | `records[].nics` | 解析 network 名稱與 `ipv4s` |
@@ -403,8 +405,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
   "total_storage_bytes": 2199023255552,
   "free_storage_bytes": 1099511627776,
   "used_storage_bytes": 1099511627776,
-  "uncommitted_storage_bytes": 412316860416,
-  "provisioned_storage_bytes": 1511828488192
+  "uncommitted_storage_bytes": 412316860416
 }
 ```
 
@@ -432,7 +433,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
   "cpu_count": 4,
   "memory_bytes": 8589934592,
   "primary_ip": "192.168.1.100",
-  "disk_total_bytes": 107374182400,
+  "disk_capacity_bytes": 107374182400,
   "nics": [{ "network_name": "192.168.1.X", "ipv4s": ["192.168.1.100"] }]
 }
 ```
@@ -446,7 +447,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
   "name": "ubuntu-22-template",
   "cpu_count": 2,
   "memory_bytes": 2147483648,
-  "disk_total_bytes": 53687091200
+  "disk_capacity_bytes": 53687091200
 }
 ```
 
@@ -472,7 +473,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 
 #### 8.3.2 Cluster (資源池) 映射
 - **關鍵邏輯**：
-    - **Storage**：遍歷 `cluster.datastore` 成員，手動加總 `capacity`、`freeSpace`、`uncommitted`，並輸出實際使用與已配置量。
+    - **Storage**：遍歷 `cluster.datastore` 成員，手動加總 `capacity`、`freeSpace`、`uncommitted`，並輸出實際使用資料。
 
 | API 欄位 | SDK 屬性路徑 | 說明 |
 |---|---|---|
@@ -485,7 +486,6 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 | `free_storage_bytes` | `cluster.datastore[].summary.freeSpace` 加總 | Datastore 剩餘容量 Bytes |
 | `used_storage_bytes` | `total_storage_bytes - free_storage_bytes` | Datastore 實際已使用容量 Bytes |
 | `uncommitted_storage_bytes` | `cluster.datastore[].summary.uncommitted` 加總 | Thin provisioning 尚未實際寫入但已承諾容量 Bytes |
-| `provisioned_storage_bytes` | `used_storage_bytes + uncommitted_storage_bytes` | VM 已配置 / 已承諾 Storage Bytes |
 
 #### 8.3.3 Network (網路) 映射
 - **關鍵邏輯**：
@@ -505,7 +505,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 |---|---|---|
 | `vm_ref` | `_moId` | 虛擬機識別碼 |
 | `memory_bytes` | `summary.config.memorySizeMB` | 介接服務轉為 Bytes (MiB * 1024^2) |
-| `disk_total_bytes` | `VirtualDisk.capacityInBytes` | 總磁碟容量 Bytes (Fallback to capacityInKB) |
+| `disk_capacity_bytes` | `VirtualDisk.capacityInBytes` | 總磁碟容量 Bytes (Fallback to capacityInKB) |
 | `is_template` | `config.template` | **辨識關鍵**：True 為範本，False 為一般 VM |
 
 ### 8.4 業務約束與限制 (Constraints)
