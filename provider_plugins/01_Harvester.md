@@ -293,9 +293,9 @@ Authorization: Bearer <masked>
 
 Harvester Pool Sync Result 在 HCM 需輸出為 `physical / quota / reserved / used` 四組標準欄位。CPU / Memory 的 Quota 目前預設等於 Physical；Storage 因 Longhorn 有 reserved disk 與 over-provisioning 設定，Physical 與 Quota 需分開處理。
 
-Storage 欄位公式如下：
+##### Storage 欄位公式
 
-| HCM 欄位 | Harvester / Longhorn 來源公式 | 對應 UI 視角 |
+| 標準輸出欄位（Pool Sync Result） | Harvester / Longhorn 來源公式 | 對應 UI 視角 |
 | --- | --- | --- |
 | `disk_physical_bytes` | `sum(storageMaximum)` | 使用量視角分母，對齊 Harvester Capacity Used |
 | `disk_quota_bytes` | `sum(storageMaximum - storageReserved) * storage_over_provisioning_percentage / 100` | 佔額視角分母，也就是可承諾上限 |
@@ -307,12 +307,18 @@ Storage 欄位公式如下：
 - 佔額比例：`disk_reserved_bytes / disk_quota_bytes`
 - 使用量比例：`disk_used_bytes / disk_physical_bytes`
 
+##### CPU / Memory 使用量
+
 CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics server 或 API 不可用，`*_used_*` 可為 null，不能以 reserved / pod-requests 代用。
 
-| HCM 欄位 | Harvester / Kubernetes 來源公式 | 對應 UI 視角 |
+| 標準輸出欄位（Pool Sync Result） | Harvester / Kubernetes 來源公式 | 對應 UI 視角 |
 | --- | --- | --- |
-| `cpu_used_millicores` | `sum(metrics.k8s.io nodes[].usage.cpu)`，換算為 millicores | 使用量視角分子 |
-| `mem_used_bytes` | `sum(metrics.k8s.io nodes[].usage.memory)`，換算為 bytes | 使用量視角分子 |
+| `cpu_used_millicores` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.cpu)`，換算為 millicores | 使用量視角分子 |
+| `mem_used_bytes` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.memory)`，換算為 bytes | 使用量視角分子 |
+
+##### 標準輸出欄位（Pool Sync Result）
+
+本表以欄位映射與同步規則為主；計算公式請優先參照前兩節「Storage 欄位公式」與「CPU / Memory 使用量」。
 
 | 標準輸出欄位（Pool Sync Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
@@ -324,12 +330,12 @@ CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics 
 | `mem_physical_bytes` | `status.allocatable.memory` | 需對齊基礎單位 (Bytes) |
 | `mem_quota_bytes` | 預設同 `mem_physical_bytes` | Pool 可承諾上限；若未來 HCM policy 支援 Memory overcommit 再調整 |
 | `mem_reserved_bytes` | `metadata.annotations["management.cattle.io/pod-requests"].memory` | Harvester / Kubernetes 同步回來的 Memory 佔額 |
-| `disk_physical_bytes` | Longhorn `storageMaximum` | Storage 實體容量，作為 Used 視角分母，對齊 Harvester Capacity Used 的分母 |
-| `disk_quota_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | Pool 可承諾上限，作為 Reserved / Allocated 視角分母 |
-| `disk_reserved_bytes` | Longhorn `storageScheduled` | Longhorn 同步回來的 Storage 佔額 |
-| `cpu_used_millicores` | `metrics.k8s.io/v1beta1/nodes items[].usage.cpu` | 將 Kubernetes CPU quantity 加總後換算為 millicores；若未接 metrics 可為 null，不以 pod-requests 代用 |
-| `mem_used_bytes` | `metrics.k8s.io/v1beta1/nodes items[].usage.memory` | 將 Kubernetes memory quantity 加總後換算為 bytes；若未接 metrics 可為 null，不以 pod-requests 代用 |
-| `disk_used_bytes` | Longhorn `storageMaximum - storageAvailable` | 若未取得 `storageAvailable` 可為 null，不以 `storageScheduled` 代用 |
+| `disk_physical_bytes` | Longhorn `storageMaximum` | 公式與視角分母定義參照「Storage 欄位公式」 |
+| `disk_quota_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | 公式與 Reserved 分母定義參照「Storage 欄位公式」 |
+| `disk_reserved_bytes` | Longhorn `storageScheduled` | 公式與佔額定義參照「Storage 欄位公式」 |
+| `cpu_used_millicores` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.cpu)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
+| `mem_used_bytes` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.memory)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
+| `disk_used_bytes` | Longhorn `storageMaximum - storageAvailable` | 公式與 null 規則參照「Storage 欄位公式」 |
 | `ref.id` | Base URL host hash | 重複同步識別既有 Pool；由 Connection Base URL 推導，格式 `harvester-cluster-{host-hash}` |
 | `ref.name` | Base URL host | 備援識別；由 Connection Base URL host 提取 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 Pool |
