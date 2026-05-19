@@ -329,7 +329,7 @@ Dedicated Pool 申請代表使用者希望將指定的專用資源池配置給�
 
 ### 4.4 Shared Pool 申請
 
-Shared Pool 申請代表使用者希望從共享資源池中取得一段 Allocation Quota。使用者需填寫 CPU、Memory、Disk 等分配配額，HCM 依據 Pool Quota、目前已分配 Allocation Quota、待處理申請與本次申請草稿，顯示剩餘可分配容量。
+Shared Pool 申請代表使用者希望從共享資源池中取得一段 Allocation Quota。使用者需填寫 CPU、Memory、Disk 等分配配額，HCM 依據 Pool Allocatable、目前已分配 Allocation Quota、待處理申請與本次申請草稿，顯示剩餘可分配容量。
 
 ## 5. Provider Plugin 掛點
 

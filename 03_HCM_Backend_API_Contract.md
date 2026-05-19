@@ -87,12 +87,12 @@
 
 ## 8. Resource Accounting Contract
 
-HCM 容量模型以 `Capacity / Quota / Reserved / Used` 為 Pool 主視角；`Requested` 只保留在 VM / 申請單層級表示原始規格。
+HCM 容量模型以 `Capacity / Allocatable / Reserved / Used` 為 Pool 主視角；`Requested` 只保留在 VM / 申請單層級表示原始規格。
 
 | 層級 | 欄位群 | 說明 |
 |---|---|---|
 | Pool Capacity | `*_capacity_*` | Provider 實體 / 可管理基準容量 |
-| Pool Quota | `*_quota_*` | Pool 可承諾上限；可等於 Capacity，也可由 provider / HCM overcommit policy 得出 |
+| Pool Allocatable | `*_allocatable_*` | Pool 可配置上限；可等於 Capacity，也可由 provider / HCM overcommit policy 得出 |
 | Pool Reserved | `*_reserved_*` | Pool 內已占用配額容量；由 provider 回報或 VM requested 依 HCM 佔額規則加總 |
 | Pool Used | `*_used_*` | Provider / metrics 實際使用量 |
 | VM Requested | `*_requested_*` | VM 規格 / 使用者申請量 |
@@ -106,7 +106,7 @@ VM 建立與同步需遵守：
 2. Pool reserved 由 provider 佔額回報，或由 Pool 內 VM requested 加總。CPU / Memory 依 Cloud `reserved_calculation_scope` 決定全部 VM 或僅開機 VM；Disk 預設加總全部 VM disk requested。
 3. Allocation quota usage 維持簡單口徑，由 allocation 底下 VM requested 加總，不另外引入 allocation reserved。
 4. Allocation check 使用 `new_vm_requested <= allocation_quota - allocation_quota_usage`。
-5. Pool check 使用 `new_vm_reserved <= pool_quota - pool_reserved`。
+5. Pool check 使用 `new_vm_reserved <= pool_allocatable - pool_reserved`。
 6. Used 只作監控顯示，不作為主要申請核准依據。
 
 ## 9. Common Collection APIs

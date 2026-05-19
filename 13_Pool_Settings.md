@@ -42,7 +42,7 @@
 |---|---|---|
 | 資源池清單 | 顯示 Pool 基本資訊、模式與容量摘要 | `pools` collection |
 | 狀態 (active/inactive) | 以開關 (Toggle) 顯示目前是否可用於申請 | `pools.status` |
-| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的佔額或使用量 | 佔額：`reserved / quota`；使用量：`used / capacity` |
+| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的佔額或使用量 | 佔額：`reserved / allocatable`；使用量：`used / capacity` |
 | 雲端與站點 | 標示資源池所屬的 Provider 與 Site | `pools.cloud`, `pools.site` |
 
 **Event**
@@ -90,7 +90,7 @@
 | 資源模式 | 決定此 Pool 走 Quota 分配 (Shared) 或整顆指派 (Dedicated) | `pools.type` |
 | 適用環境 | 限制此 Pool 僅能被選定環境的系統申請 | `pools.allowed_vm_envs` |
 | Capacity 欄位 | 人工校正或檢視 provider 同步的實體容量 | `*_capacity_*` |
-| Pool Quota 欄位 | 設定 Pool 可承諾上限 | `*_quota_*`；可由 capacity × policy 產生，也可由管理者覆寫 |
+| Pool Allocatable 欄位 | 設定 Pool 可配置上限 | `*_allocatable_*`；可由 capacity × policy 產生，也可由管理者覆寫 |
 | 網段清單 | 顯示該 Cloud 下所有可選 Subnet 並供勾選 | `subnets` collection (需過濾 `cloud`) |
 | 已綁定網段 | 標示目前哪些 Subnet 已關聯至此 Pool | `pools.subnet_ids` |
 
@@ -132,4 +132,4 @@
 1.  **Apply Wizard (15)**：僅會顯示 `status='active'` 且 `allowed_vm_envs` 符合的 Pool 供使用者申請。
 2.  **Allocation Management (16)**：Admin 在分配資源時，僅能從已綁定的 Subnet 中選取分配給專案。
 3.  **VM Management (17)**：建立 VM 時的 Subnet 下拉選單受限於 Pool 的 `subnet_ids`。
-4.  **Resource Overview (10)**：以此功能的 `*_capacity_*` 與 `*_quota_*` 欄位作為 Dashboard 容量計算的基準值。
+4.  **Resource Overview (10)**：以此功能的 `*_capacity_*` 與 `*_allocatable_*` 欄位作為 Dashboard 容量計算的基準值。
