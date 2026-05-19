@@ -87,12 +87,12 @@
 
 ## 8. Resource Accounting Contract
 
-HCM 容量模型以 `Physical / Quota / Reserved / Used` 為 Pool 主視角；`Requested` 只保留在 VM / 申請單層級表示原始規格。
+HCM 容量模型以 `Capacity / Quota / Reserved / Used` 為 Pool 主視角；`Requested` 只保留在 VM / 申請單層級表示原始規格。
 
 | 層級 | 欄位群 | 說明 |
 |---|---|---|
-| Pool Physical | `*_physical_*` | Provider 實體 / 可管理基準容量 |
-| Pool Quota | `*_quota_*` | Pool 可承諾上限；可等於 Physical，也可由 provider / HCM overcommit policy 得出 |
+| Pool Capacity | `*_capacity_*` | Provider 實體 / 可管理基準容量 |
+| Pool Quota | `*_quota_*` | Pool 可承諾上限；可等於 Capacity，也可由 provider / HCM overcommit policy 得出 |
 | Pool Reserved | `*_reserved_*` | Pool 內已占用配額容量；由 provider 回報或 VM requested 依 HCM 佔額規則加總 |
 | Pool Used | `*_used_*` | Provider / metrics 實際使用量 |
 | VM Requested | `*_requested_*` | VM 規格 / 使用者申請量 |
