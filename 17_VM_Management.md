@@ -206,7 +206,7 @@ Dedicated Pool 以整個 Pool 指派給單一 Project / System 為主，因此 V
 
 #### 畫面目的
 
-Shared Pool 以 Allocation 為額度邊界，因此 VM 需依 Allocation 分組，讓使用者清楚知道每台 VM 消耗哪一份 Project / System 配額。
+Shared Pool 以 Allocation 為額度邊界，因此 VM 需依 Allocation 分組，讓使用者清楚知道每台 VM 消耗哪一份 Project / System 配額。從某個 Allocation Section 點擊 Add VM 時，VM 建立表單必須預帶該 `alloc_id`，並在表單頂部摘要顯示該 Allocation 的 Project / System / Env / Namespace（若有），讓使用者確認 VM 將歸屬於哪個 Project/System 與 provider 附加資源。
 
 ```text
 ┌────────────────────────────────────────────────────────────┐
@@ -239,7 +239,7 @@ Shared Pool 以 Allocation 為額度邊界，因此 VM 需依 Allocation 分組�
 | UI 元件 | Event | 業務動作 | 異動/查詢資料 | HCM Backend API | 畫面結果 |
 | --- | --- | --- | --- | --- | --- |
 | Allocation Section | 顯示 | 依 Allocation 分組顯示 VM | 查詢 HCM Allocation、VM | `GET /api/allocations` 和 `GET /api/vms` | 顯示該 Allocation 的 VM 與剩餘額度 |
-| Add VM | 點擊 | 在指定 Allocation 下建立 VM | 查詢 Allocation、Catalog、Subnet | `GET /api/allocations`; 創建時 `POST /api/vms` | 開啟 VM 建立表單並帶入 Allocation |
+| Add VM | 點擊 | 在指定 Allocation 下建立 VM | 查詢 Allocation、Catalog、Subnet | `GET /api/allocations`; 創建時 `POST /api/vms` | 開啟 VM 建立表單並帶入 Allocation；表單頂部顯示 Project / System / Env / Namespace context |
 | Unassigned VM | 顯示 | 呈現同步回來但尚未歸屬 Allocation 的 VM | 查詢 HCM VM | `GET /api/vms` | 顯示為待整理資料 |
 | VM Actions | 點擊 | 檢視、修改、刪除或開關機 | 查詢 HCM VM | `GET /api/vms`、`PUT /api/vms/:id`、`DELETE /api/vms/:id`、`POST /api/vms/:id/start`、`POST /api/vms/:id/stop` | 開啟對應表單或確認 |
 
@@ -277,7 +277,7 @@ Shared Pool 以 Allocation 為額度邊界，因此 VM 需依 Allocation 分組�
 
 | 資料 | 用途 | 來源 |
 | --- | --- | --- |
-| Pool / Allocation | 決定 VM 建立範圍、歸屬與額度 | HCM Pool、Allocation |
+| Pool / Allocation | 決定 VM 建立範圍、歸屬與額度；Shared Pool 需顯示選定 Allocation 的 Project/System context | HCM Pool、Allocation |
 | VM 名稱、Hostname、用途、Env | VM 業務識別與管理資訊 | 使用者輸入 |
 | Template / Image / Flavor | 決定 VM 建立來源與預設規格 | Provider Plugin 同步 VM Catalog |
 | CPU / Memory / Disk | VM 規格與額度消耗 | 使用者輸入或 Catalog 預設 |
