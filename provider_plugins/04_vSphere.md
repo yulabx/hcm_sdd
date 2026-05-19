@@ -175,27 +175,41 @@ Accept: application/json
 | --- | --- | --- |
 | `provider_pool_id` | `cluster_ref` | 必填；vSphere Cluster reference |
 | `name` | `name` | 必填；Cluster 名稱 |
-| `cpu_physical_millicores` | `total_cpu_mhz` | 單位為 MHz；以 `cpu_mhz_per_core` 換算為 Millicores |
-| `cpu_quota_millicores` | 預設同 `cpu_physical_millicores` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `cpu_capacity_millicores` | `total_cpu_mhz` | 單位為 MHz；先以 `cpu_mhz_per_core` 換算為 pCPU Core，再乘 `cpu_vcpu_per_core_ratio` 轉成 vCPU 等價 Millicores |
+| `cpu_quota_millicores` | `cpu_capacity_millicores * cpu_quota_overcommit_ratio` | vSphere 預設 CPU quota overcommit 為 3 倍；若 HCM 管理者設定 quota policy，則使用 policy 結果 |
 | `cpu_reserved_millicores` | `/vms records[].cpu_count` 依 Cloud `reserved_calculation_scope` 加總 | VM configured vCPU 加總；預設僅計入開機 VM；`cpu_count * 1000` |
 | `cpu_used_millicores` | `used_cpu_mhz` | vSphere 實際使用 CPU；單位為 MHz，換算為 Millicores |
-| `mem_physical_bytes` | `total_memory_bytes` | 原始單位即為 **Bytes** |
-| `mem_quota_bytes` | 預設同 `mem_physical_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `mem_capacity_bytes` | `total_memory_bytes` | 原始單位即為 **Bytes** |
+| `mem_quota_bytes` | 預設同 `mem_capacity_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
 | `mem_reserved_bytes` | `/vms records[].memory_bytes` 依 Cloud `reserved_calculation_scope` 加總 | VM configured Memory 加總；預設僅計入開機 VM |
 | `mem_used_bytes` | `used_memory_bytes` | vSphere 實際使用 Memory；介接服務轉出的 **Bytes** |
-| `disk_physical_bytes` | `total_storage_bytes` | 原始單位即為 **Bytes** |
-| `disk_quota_bytes` | 預設同 `disk_physical_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
-| `disk_reserved_bytes` | `/vms records[].disk_capacity_bytes` 加總 | VM configured Disk 加總；磁碟通常關機仍占容量 |
+| `disk_capacity_bytes` | `total_storage_bytes` | 原始單位即為 **Bytes** |
+| `disk_quota_bytes` | 預設同 `disk_capacity_bytes` | 若 HCM 管理者設定 overcommit / quota policy，則使用 policy 結果 |
+| `disk_reserved_bytes` | 同 `disk_used_bytes` | vSphere Disk 佔額依 datastore 實際已用容量認定，不加總 VM configured disk |
 | `disk_used_bytes` | `used_storage_bytes` | vSphere 實際已使用 Storage；若來源缺值，HCM fallback 為 `total_storage_bytes - free_storage_bytes` |
 | `ref.id` | `cluster_ref`（如 `domain-c1`） | 重複同步識別既有 Pool |
 | `ref.name` | Cluster 名稱 | 備援識別 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 Pool |
-| `ref.sync_meta.cpu_mhz_per_core` | MHz → Core 換算基準 | vSphere 使用 MHz；換算 Core 顯示時需要此值 |
+| `ref.sync_meta.cpu_mhz_per_core` | MHz → pCPU Core 換算基準 | vSphere 使用 MHz；換算 pCPU Core 時需要此值 |
+| `ref.sync_meta.cpu_vcpu_per_core_ratio` | pCPU Core → vCPU 等價容量倍率 | 預設 `2`；用於將實體 CPU capacity 換算為 HCM CPU capacity |
+| `ref.sync_meta.cpu_quota_overcommit_ratio` | CPU capacity → CPU quota 倍率 | 預設 `3`；用於產生 `cpu_quota_millicores` |
 | `ref.sync_meta.cpu_total_mhz` | `total_cpu_mhz` | 保留原始 MHz 值供換算調整 |
 | `ref.sync_meta.cpu_used_mhz` | `used_cpu_mhz` | 保留原始 MHz 值供換算調整 |
 | `ref.sync_meta.cpu_mhz_per_core` | HCM 手動校正值優先；首次同步預設 `2000` | vSphere 介接 API 不回報 MHz/Core 時，Admin 可在 Cloud Initialization 手動輸入；後續同步不得覆蓋回預設值 |
+| `ref.sync_meta.cpu_vcpu_per_core_ratio` | HCM 手動校正值優先；首次同步預設 `2` | 表示 1 pCPU Core 可承載 2 vCPU 的 capacity 口徑 |
+| `ref.sync_meta.cpu_quota_overcommit_ratio` | HCM 手動校正值優先；首次同步預設 `3` | 表示 Pool CPU quota 預設為 capacity 的 3 倍 |
 
-> UI 資源條顯示規則：Pool bar 支援「佔額」與「使用量」兩種視角。佔額視角使用 `*_reserved_* / *_quota_*`；vSphere CPU / Memory reserved 由 VM 清單 configured spec 依 Cloud `reserved_calculation_scope` 加總，Disk reserved 加總全部 VM configured disk，因為關機不釋放磁碟空間。使用量視角使用 `*_used_* / *_physical_*`，來源為 `/clusters` 的 CPU、Memory、Storage used 欄位。
+vSphere CPU 預設公式：
+
+```text
+pcpu_cores = total_cpu_mhz / cpu_mhz_per_core
+cpu_capacity_millicores = pcpu_cores * cpu_vcpu_per_core_ratio * 1000
+cpu_quota_millicores = cpu_capacity_millicores * cpu_quota_overcommit_ratio
+```
+
+以預設值來看，`cpu_mhz_per_core = 2000`、`cpu_vcpu_per_core_ratio = 2`、`cpu_quota_overcommit_ratio = 3`。也就是 provider 回報實體 CPU MHz 後，HCM 先轉為 vCPU 等價 capacity，再套用 quota overcommit。`cpu_used_millicores` 同樣套用 `cpu_vcpu_per_core_ratio`，讓 used / capacity 使用相同單位。
+
+> UI 資源條顯示規則：Pool bar 支援「佔額」與「使用量」兩種視角。佔額視角使用 `*_reserved_* / *_quota_*`；vSphere CPU / Memory reserved 由 VM 清單 configured spec 依 Cloud `reserved_calculation_scope` 加總，Disk reserved 則同 `disk_used_bytes`，以 datastore 實際已用容量作為佔額口徑。使用量視角使用 `*_used_* / *_capacity_*`，來源為 `/clusters` 的 CPU、Memory、Storage used 欄位。
 
 ### 5.3 同步 Network
 

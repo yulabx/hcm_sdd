@@ -210,7 +210,7 @@ AWS 不需要登入換 token。HCM 以 Access Key / Secret / Region 建立 AWS c
 | `name` | `Tags[Name]` 或 `VpcId` | 優先取 Name tag，無值時用 VPC ID |
 | `cidr` | `CidrBlock` | VPC CIDR block；無計費相關的容量值 |
 | `status` | VPC 可用狀態 | 一般為 available；其他狀態視為無效 |
-| `*_physical_*` | 不寫入或由 HCM 管理者設定 | AWS VPC 不提供固定 CPU/Memory/Disk 實體總量 |
+| `*_capacity_*` | 不寫入或由 HCM 管理者設定 | AWS VPC 不提供固定 CPU/Memory/Disk 實體總量 |
 | `*_quota_*` | HCM 管理者設定或 Service Quota | 作為 Pool 可承諾上限 |
 | `*_reserved_*` | EC2 instance type / EBS 依 HCM 佔額規則加總 | CPU / Memory 預設依 running VM 計入，可改為全部 VM；EBS / Disk 不套用 `reserved_calculation_scope`，預設仍計入 reserved，因為 instance 停機時磁碟仍占容量 |
 | `*_used_*` | CloudWatch / provider metrics | 未接 metrics 時可為 null / N/A |
