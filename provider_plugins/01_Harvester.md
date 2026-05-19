@@ -298,13 +298,13 @@ Harvester Pool Sync Result 在 HCM 需輸出為 `capacity / quota / reserved / u
 | 標準輸出欄位（Pool Sync Result） | Harvester / Longhorn 來源公式 | 對應 UI 視角 |
 | --- | --- | --- |
 | `disk_capacity_bytes` | `sum(storageMaximum)` | 使用量視角分母，對齊 Harvester Capacity Used |
-| `disk_quota_bytes` | `sum(storageMaximum - storageReserved) * storage_over_provisioning_percentage / 100` | 佔額視角分母，也就是可承諾上限 |
+| `disk_allocatable_bytes` | `sum(storageMaximum - storageReserved) * storage_over_provisioning_percentage / 100` | 佔額視角分母，也就是可配置上限 |
 | `disk_reserved_bytes` | `sum(storageScheduled)` | 佔額視角分子，對齊 Harvester / Longhorn 已排程容量 |
 | `disk_used_bytes` | `sum(storageMaximum - storageAvailable)` | 使用量視角分子，對齊 Harvester Capacity Used |
 
 因此 Storage 的佔額比例與使用量比例不可共用同一組分母：
 
-- 佔額比例：`disk_reserved_bytes / disk_quota_bytes`
+- 佔額比例：`disk_reserved_bytes / disk_allocatable_bytes`
 - 使用量比例：`disk_used_bytes / disk_capacity_bytes`
 
 ##### CPU / Memory 使用量
@@ -325,13 +325,13 @@ CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics 
 | `provider_pool_id` | Base URL host hash | 必填；Harvester 以整個 Cluster 作為一個 Pool；由 Connection Base URL 推導，格式 `harvester-cluster-{host-hash}` |
 | `name` | Base URL host | 必填；Pool 名稱；由 Connection Base URL host 提取 |
 | `cpu_capacity_millicores` | `status.allocatable.cpu`（無則 `capacity.cpu`） | 需對齊基礎單位 (Millicores) |
-| `cpu_quota_millicores` | 預設同 `cpu_capacity_millicores` | Pool 可承諾上限；若未來 HCM policy 支援 CPU overcommit 再調整 |
+| `cpu_allocatable_millicores` | 預設同 `cpu_capacity_millicores` | Pool 可配置上限；若未來 HCM policy 支援 CPU overcommit 再調整 |
 | `cpu_reserved_millicores` | `metadata.annotations["management.cattle.io/pod-requests"].cpu` | Harvester / Kubernetes 同步回來的 CPU 佔額 |
 | `mem_capacity_bytes` | `status.allocatable.memory` | 需對齊基礎單位 (Bytes) |
-| `mem_quota_bytes` | 預設同 `mem_capacity_bytes` | Pool 可承諾上限；若未來 HCM policy 支援 Memory overcommit 再調整 |
+| `mem_allocatable_bytes` | 預設同 `mem_capacity_bytes` | Pool 可配置上限；若未來 HCM policy 支援 Memory overcommit 再調整 |
 | `mem_reserved_bytes` | `metadata.annotations["management.cattle.io/pod-requests"].memory` | Harvester / Kubernetes 同步回來的 Memory 佔額 |
 | `disk_capacity_bytes` | Longhorn `storageMaximum` | 公式與視角分母定義參照「Storage 欄位公式」 |
-| `disk_quota_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | 公式與 Reserved 分母定義參照「Storage 欄位公式」 |
+| `disk_allocatable_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | 公式與 Reserved 分母定義參照「Storage 欄位公式」 |
 | `disk_reserved_bytes` | Longhorn `storageScheduled` | 公式與佔額定義參照「Storage 欄位公式」 |
 | `cpu_used_millicores` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.cpu)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
 | `mem_used_bytes` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.memory)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
@@ -510,7 +510,7 @@ Authorization: Bearer <masked>
 
 Allocation Management 建立 Harvester Allocation 時，Provider Plugin 需確認 namespace 存在，並以 Allocation quota 建立或更新同 namespace 的 Kubernetes `ResourceQuota`。Namespace 用於隔離 Project / System 的 VM；`ResourceQuota` 用於把 HCM 分配配額落到 Harvester / Kubernetes 層，避免 namespace 內 VM 的 request 超出分配額度。
 
-本段的 quota 是 **Allocation Quota / 分配配額**，不是 Pool Quota、VM Requested 或實際使用量。欄位來源如下：
+本段的 quota 是 **Allocation Quota / 分配配額**，不是 Pool Allocatable、VM Requested 或實際使用量。欄位來源如下：
 
 | HCM 欄位 | Kubernetes ResourceQuota hard | 單位換算 |
 | --- | --- | --- |
