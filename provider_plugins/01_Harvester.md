@@ -291,7 +291,7 @@ Authorization: Bearer <masked>
 
 #### 5.2.3 掛載點輸出
 
-Harvester Pool Sync Result 在 HCM 需輸出為 `capacity / quota / reserved / used` 四組標準欄位。CPU / Memory 的 Quota 目前預設等於 Capacity；Storage 因 Longhorn 有 reserved disk 與 over-provisioning 設定，Capacity 與 Quota 需分開處理。
+Harvester Pool Sync Result 在 HCM 需輸出為 `capacity / allocatable / committed / used` 四組標準欄位。CPU / Memory 的 Allocatable 目前預設等於 Capacity；Storage 因 Longhorn 有 raw `storageReserved` 與 over-provisioning 設定，Capacity 與 Allocatable 需分開處理。
 
 ##### Storage 欄位公式
 
@@ -299,17 +299,17 @@ Harvester Pool Sync Result 在 HCM 需輸出為 `capacity / quota / reserved / u
 | --- | --- | --- |
 | `disk_capacity_bytes` | `sum(storageMaximum)` | 使用量視角分母，對齊 Harvester Capacity Used |
 | `disk_allocatable_bytes` | `sum(storageMaximum - storageReserved) * storage_over_provisioning_percentage / 100` | 佔額視角分母，也就是可配置上限 |
-| `disk_reserved_bytes` | `sum(storageScheduled)` | 佔額視角分子，對齊 Harvester / Longhorn 已排程容量 |
+| `disk_committed_bytes` | `sum(storageScheduled)` | 佔額視角分子，對齊 Harvester / Longhorn 已排程容量 |
 | `disk_used_bytes` | `sum(storageMaximum - storageAvailable)` | 使用量視角分子，對齊 Harvester Capacity Used |
 
 因此 Storage 的佔額比例與使用量比例不可共用同一組分母：
 
-- 佔額比例：`disk_reserved_bytes / disk_allocatable_bytes`
+- 佔額比例：`disk_committed_bytes / disk_allocatable_bytes`
 - 使用量比例：`disk_used_bytes / disk_capacity_bytes`
 
 ##### CPU / Memory 使用量
 
-CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics server 或 API 不可用，`*_used_*` 可為 null，不能以 reserved / pod-requests 代用。
+CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics server 或 API 不可用，`*_used_*` 可為 null，不能以 committed / pod-requests 代用。
 
 | 標準輸出欄位（Pool Sync Result） | Harvester / Kubernetes 來源公式 | 對應 UI 視角 |
 | --- | --- | --- |
@@ -326,13 +326,13 @@ CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics 
 | `name` | Base URL host | 必填；Pool 名稱；由 Connection Base URL host 提取 |
 | `cpu_capacity_millicores` | `status.allocatable.cpu`（無則 `capacity.cpu`） | 需對齊基礎單位 (Millicores) |
 | `cpu_allocatable_millicores` | 預設同 `cpu_capacity_millicores` | Pool 可配置上限；若未來 HCM policy 支援 CPU overcommit 再調整 |
-| `cpu_reserved_millicores` | `metadata.annotations["management.cattle.io/pod-requests"].cpu` | Harvester / Kubernetes 同步回來的 CPU 佔額 |
+| `cpu_committed_millicores` | `metadata.annotations["management.cattle.io/pod-requests"].cpu` | Harvester / Kubernetes 同步回來的 CPU 佔額 |
 | `mem_capacity_bytes` | `status.allocatable.memory` | 需對齊基礎單位 (Bytes) |
 | `mem_allocatable_bytes` | 預設同 `mem_capacity_bytes` | Pool 可配置上限；若未來 HCM policy 支援 Memory overcommit 再調整 |
-| `mem_reserved_bytes` | `metadata.annotations["management.cattle.io/pod-requests"].memory` | Harvester / Kubernetes 同步回來的 Memory 佔額 |
+| `mem_committed_bytes` | `metadata.annotations["management.cattle.io/pod-requests"].memory` | Harvester / Kubernetes 同步回來的 Memory 佔額 |
 | `disk_capacity_bytes` | Longhorn `storageMaximum` | 公式與視角分母定義參照「Storage 欄位公式」 |
-| `disk_allocatable_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | 公式與 Reserved 分母定義參照「Storage 欄位公式」 |
-| `disk_reserved_bytes` | Longhorn `storageScheduled` | 公式與佔額定義參照「Storage 欄位公式」 |
+| `disk_allocatable_bytes` | `(storageMaximum - storageReserved) * storage over-provisioning percentage` | 公式與佔額分母定義參照「Storage 欄位公式」 |
+| `disk_committed_bytes` | Longhorn `storageScheduled` | 公式與佔額定義參照「Storage 欄位公式」 |
 | `cpu_used_millicores` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.cpu)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
 | `mem_used_bytes` | `sum(metrics.k8s.io/v1beta1/nodes items[].usage.memory)` | 公式、換算與 null 規則參照「CPU / Memory 使用量」 |
 | `disk_used_bytes` | Longhorn `storageMaximum - storageAvailable` | 公式與 null 規則參照「Storage 欄位公式」 |
@@ -345,7 +345,7 @@ CPU / Memory 使用量來自 Node Metrics API；若 Harvester 未安裝 metrics 
 - nodes、Longhorn nodes、overcommit settings、Node metrics 四類 API 並行呼叫
 - Longhorn nodes 與 overcommit settings 各自依序 fallback，第一個成功即採用
 - Node metrics 為 optional，若 metrics API 不可用，CPU / Memory `*_used_*` 可為 null，不應阻斷 Pool 同步
-- Harvester Storage 的佔額與使用量分母不同：佔額分母為 Disk Quota，使用量分母為 Disk Capacity。Disk Capacity 對齊 Harvester Capacity Used 的 `storageMaximum`，Disk Quota 則套用 Longhorn reserved 與 over-provisioning。
+- Harvester Storage 的佔額與使用量分母不同：佔額分母為 Disk Allocatable，使用量分母為 Disk Capacity。Disk Capacity 對齊 Harvester Capacity Used 的 `storageMaximum`，Disk Allocatable 則套用 Longhorn raw `storageReserved` 與 over-provisioning。
 - Overcommit 設定來源 API（優先級順序）：
   1. `/apis/harvesterhci.io/v1beta1/settings/overcommit-config` → 解析 JSON `{storage: <percentage>}`
   2. `/v1/harvester/settings/overcommit-config` → 同上

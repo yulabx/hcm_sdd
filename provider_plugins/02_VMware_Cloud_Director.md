@@ -6,7 +6,7 @@ VMware Cloud Director Provider Plugin 用於將 VCD tenant 可見的 VDC、Org V
 
 HCM 中的 Cloud / Provider ID 可以是業務命名；Driver ID 固定為 `vmware-cloud-director`，用來套用本文件定義的 Provider Plugin 規格。
 
-> 目前 HCM 介接的 VCD tenant VDC 為 Pay-As-You-Go（PAYG / 隨收隨付）Allocation Model。本文件的 VCD Pool reserved 口徑以 PAYG 回傳值為準：`ComputeCapacity.*.Used` 視為 provider 認定的 CPU / Memory 佔額，`VdcStorageProfiles[].StorageUsedMB` 視為 Storage 佔額；這些值不得直接當成 HCM Used 視角的 runtime / metrics 使用量。
+> 目前 HCM 介接的 VCD tenant VDC 為 Pay-As-You-Go（PAYG / 隨收隨付）Allocation Model。本文件的 VCD Pool committed 口徑以 PAYG 回傳值為準：`ComputeCapacity.*.Used` 視為 provider 認定的 CPU / Memory 佔額，`VdcStorageProfiles[].StorageUsedMB` 視為 Storage 佔額；這些值不得直接當成 HCM Used 視角的 runtime / metrics 使用量。
 
 | 項目 | 說明 |
 | --- | --- |
@@ -357,15 +357,15 @@ Accept: application/*+xml;version=39.1
 | `name` | `values[].name` | 必填；Pool 顯示名稱 |
 | `cpu_capacity_millicores` | `ComputeCapacity.Cpu.Limit` | 來源單位常為 MHz；需對齊基礎單位 (Millicores) |
 | `cpu_allocatable_millicores` | 預設同 `cpu_capacity_millicores` | 若 provider policy 有明確可配置上限，再由 driver 正規化 |
-| `cpu_reserved_millicores` | `ComputeCapacity.Cpu.Used` | VCD PAYG 下代表 provider 認定佔額，放入 HCM Reserved 視角 |
+| `cpu_committed_millicores` | `ComputeCapacity.Cpu.Used` | VCD PAYG 下代表 provider 認定佔額，放入 HCM Committed 視角 |
 | `cpu_used_millicores` | 實際 metrics | VCD 目前未同步 VM runtime metrics 時為 null，不以 `ComputeCapacity.Cpu.Used` 代用 |
 | `mem_capacity_bytes` | `ComputeCapacity.Memory.Limit` | 原始單位為 MB；需對齊基礎單位 (Bytes) |
 | `mem_allocatable_bytes` | 預設同 `mem_capacity_bytes` | 若 provider policy 有明確可配置上限，再由 driver 正規化 |
-| `mem_reserved_bytes` | `ComputeCapacity.Memory.Used` | 原始單位為 MB；VCD PAYG 下代表 provider 認定佔額 |
+| `mem_committed_bytes` | `ComputeCapacity.Memory.Used` | 原始單位為 MB；VCD PAYG 下代表 provider 認定佔額 |
 | `mem_used_bytes` | 實際 metrics | VCD 目前未同步 VM runtime metrics 時為 null，不以 `ComputeCapacity.Memory.Used` 代用 |
 | `disk_capacity_bytes` | `VdcStorageProfiles[].Limit` | 原始單位為 MB；需對齊基礎單位 (Bytes) |
 | `disk_allocatable_bytes` | 預設同 `disk_capacity_bytes` | 若 storage policy 有明確可配置上限，再由 driver 正規化 |
-| `disk_reserved_bytes` | `sum(VdcStorageProfiles[].StorageUsedMB)` | 原始單位為 MB；作為 VCD storage 佔額，需加總 VDC 內所有 Storage Profile；不使用 VM Query `totalStorageAllocatedMb` |
+| `disk_committed_bytes` | `sum(VdcStorageProfiles[].StorageUsedMB)` | 原始單位為 MB；作為 VCD storage 佔額，需加總 VDC 內所有 Storage Profile；不使用 VM Query `totalStorageAllocatedMb` |
 | `disk_used_bytes` | 實際寫入 metrics | VCD 目前未同步 datastore actual used metrics 時為 null，不以 `StorageUsedMB` 代用 |
 | `ref.id` | `values[].id` URN 最後段（VDC UUID） | 重複同步識別既有 Pool；`findPoolByRef` 以此比對 |
 | `ref.name` | `values[].name` | 首次同步建立 Pool 名稱的備援來源 |
@@ -375,9 +375,9 @@ Accept: application/*+xml;version=39.1
 | `ref.sync_meta.cpu_total_mhz` | `ComputeCapacity.Cpu.Limit` 原始 MHz | 保留原始值供未來換算調整 |
 | `ref.sync_meta.storage_profile_count` | `VdcStorageProfiles[]` 成功讀取數 | 保留 Storage Profile 讀取狀態供除錯 |
 | `ref.sync_meta.storage_limit_mb` | `sum(VdcStorageProfiles[].Limit)` 原始 MB | 保留 raw MB，實際 `disk_capacity_bytes` / `disk_allocatable_bytes` 仍存 bytes |
-| `ref.sync_meta.storage_used_mb` | `sum(VdcStorageProfiles[].StorageUsedMB)` 原始 MB | 保留 raw MB，實際 `disk_reserved_bytes` 仍存 bytes |
+| `ref.sync_meta.storage_used_mb` | `sum(VdcStorageProfiles[].StorageUsedMB)` 原始 MB | 保留 raw MB，實際 `disk_committed_bytes` 仍存 bytes |
 
-> VCD reserved 不套用 Cloud `reserved_calculation_scope`。VCD PAYG 環境下，CPU / Memory 佔額使用 `ComputeCapacity.*.Used`，Disk 佔額使用所有 Storage Profile 的 `StorageUsedMB` 加總，HCM 同步時放入 Pool `*_reserved_*`；Pool `*_used_*` 僅保留給真正 runtime / metrics 使用量。VM Query `totalStorageAllocatedMb` 只用於 VM `disk_requested_bytes`，不能回寫 Pool `disk_reserved_bytes`。
+> VCD committed 不套用 Cloud `committed_calculation_scope`。VCD PAYG 環境下，CPU / Memory 佔額使用 `ComputeCapacity.*.Used`，Disk 佔額使用所有 Storage Profile 的 `StorageUsedMB` 加總，HCM 同步時放入 Pool `*_committed_*`；Pool `*_used_*` 僅保留給真正 runtime / metrics 使用量。VM Query `totalStorageAllocatedMb` 只用於 VM `disk_requested_bytes`，不能回寫 Pool `disk_committed_bytes`。
 
 ### 5.3 同步 Network
 
