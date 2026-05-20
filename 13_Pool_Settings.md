@@ -42,7 +42,7 @@
 |---|---|---|
 | 資源池清單 | 顯示 Pool 基本資訊、模式與容量摘要 | `pools` collection |
 | 狀態 (active/inactive) | 以開關 (Toggle) 顯示目前是否可用於申請 | `pools.status` |
-| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的佔額或使用量 | 佔額：`reserved / allocatable`；使用量：`used / capacity` |
+| 容量摘要 | 依資源視角顯示 CPU、Mem、Disk 的佔額或使用量 | 佔額：`committed / allocatable`；使用量：`used / capacity` |
 | 雲端與站點 | 標示資源池所屬的 Provider 與 Site | `pools.cloud`, `pools.site` |
 
 **Event**
@@ -53,7 +53,7 @@
 | 編輯按鈕 | 點擊 | 進入資源池編輯頁面 | 查詢該 Pool 明細 | 否 | 跳轉至 3.2 編輯頁面 |
 | 新增資源池按鈕 | 點擊 | 手動建立非同步來源的 Pool | 建立 `pools` | 否 | 開啟新增表單彈窗 |
 | 刪除按鈕 | 點擊 | 移除資源池記錄 | 刪除 `pools` | 否 | 二次確認後移除，清單重新整理 |
-| 資源視角切換 | 點擊 | 切換清單容量摘要：佔額或使用量 | 讀取 `pools` capacity/quota/reserved/used 欄位 | 否 | 容量 bar 即時更新 |
+| 資源視角切換 | 點擊 | 切換清單容量摘要：佔額或使用量 | 讀取 `pools` capacity/allocatable/committed/used 欄位 | 否 | 容量 bar 即時更新 |
 
 ---
 

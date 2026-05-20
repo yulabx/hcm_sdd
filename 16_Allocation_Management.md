@@ -48,7 +48,7 @@ Allocation Management 可能涉及 Provider Plugin，但僅限 Provider 在「�
 | Shared Allocation 數量 | 呈現已生效的共享配額筆數 | HCM Allocation |
 | Dedicated Assignment 數量 | 呈現已生效的專用資源池指派數量 | HCM Allocation |
 | Pending Request 數量 | 呈現待處理申請數量 | HCM Allocation Request |
-| 高風險 Shared Pool 數量 | 提醒共享資源池已分配配額或佔額偏高 | HCM Pool、Pool Allocatable、Pool reserved 與 Allocation |
+| 高風險 Shared Pool 數量 | 提醒共享資源池已分配配額或佔額偏高 | HCM Pool、Pool Allocatable、Pool committed 與 Allocation |
 
 **Event**
 

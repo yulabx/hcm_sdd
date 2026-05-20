@@ -107,9 +107,9 @@ Provider 文件需在前段加入「共同規範勾稽」章節，至少包含�
 | cpu_allocatable_millicores | CPU 可配置上限 | 否 | 256000 | 可由 provider policy 或 HCM policy 得出 |
 | mem_allocatable_bytes | Memory 可配置上限 | 否 | 1099511627776 | 可等於 capacity 或套用 overcommit |
 | disk_allocatable_bytes | Disk 可配置上限 | 否 | 4398046511104 | 例如 provider 或 HCM policy 計算後的可配置容量 |
-| cpu_reserved_millicores | CPU 佔額 | 否 | 32000 | Provider 回報或由 HCM 依 Cloud `reserved_calculation_scope` 從 VM requested 加總 |
-| mem_reserved_bytes | Memory 佔額 | 否 | 274877906944 | Provider 回報或由 HCM 依 Cloud `reserved_calculation_scope` 從 VM requested 加總 |
-| disk_reserved_bytes | Disk 佔額 | 否 | 1099511627776 | Provider 回報或由 HCM 依 Cloud disk 佔額規則加總 |
+| cpu_committed_millicores | CPU 佔額 | 否 | 32000 | Provider 回報或由 HCM 依 Cloud `committed_calculation_scope` 從 VM requested 加總 |
+| mem_committed_bytes | Memory 佔額 | 否 | 274877906944 | Provider 回報或由 HCM 依 Cloud `committed_calculation_scope` 從 VM requested 加總 |
+| disk_committed_bytes | Disk 佔額 | 否 | 1099511627776 | Provider 回報或由 HCM 依 Cloud disk 佔額規則加總 |
 | cpu_used_millicores | provider 回報 CPU 實際使用量 | 否 | 16000 | 對齊持久層基礎單位 (Millicores) |
 | mem_used_bytes | provider 回報 Memory 實際使用量 | 否 | 137438953472 | 對齊持久層基礎單位 (Bytes) |
 | disk_used_bytes | provider 回報 Disk 實際使用量 | 否 | 549755813888 | 對齊持久層基礎單位 (Bytes) |
@@ -117,18 +117,18 @@ Provider 文件需在前段加入「共同規範勾稽」章節，至少包含�
 
 各 provider 可填欄位：
 
-| Provider | 建議必填 | Capacity / Allocatable 欄位 | Reserved / Used 欄位 | 備註 |
+| Provider | 建議必填 | Capacity / Allocatable 欄位 | Committed / Used 欄位 | 備註 |
 |---|---|---|---|---|
-| Harvester | `provider_pool_id`、`name` | CPU/Memory Capacity 來自 node；Disk Capacity 使用 Longhorn `storageMaximum`；Disk Quota 使用 `(storageMaximum - storageReserved) * over-provisioning` | Reserved 使用 Harvester / Kubernetes / Longhorn 同步回來的佔額；Used 來自 NodeMetrics / Longhorn `storageMaximum - storageAvailable` | Reserved 沿用 provider 佔額口徑，不由 HCM VM 加總；Disk Used 視角需對齊 Harvester Capacity Used 分母 |
-| VMware Cloud Director | `provider_pool_id`、`name` | Capacity / Allocatable 預設使用 VDC limit / Storage Profile limit | Reserved 使用 VCD `ComputeCapacity.Used` / `sum(VdcStorageProfiles[].StorageUsedMB)`；Used 僅在有實際 metrics 時填 | PAYG 下 VCD Used 是平台佔額，不視為 HCM metrics Used；VM `totalStorageAllocatedMb` 僅作 VM requested |
-| AWS | `provider_pool_id`、`name` | Capacity 通常 N/A；Quota 由 HCM 管理者設定或 service quota | Reserved 由 instance type / EBS 依 HCM 佔額規則加總；Used 由 CloudWatch 有接才填 | CPU / Memory 可受 `reserved_calculation_scope` 影響；Disk 關機仍占容量，不套用 scope |
-| vSphere | `provider_pool_id`、`name` | Capacity 來自 Cluster total；CPU 由 MHz / `cpu_mhz_per_core` 換算；Allocatable 預設套用 overcommit 或 HCM policy | CPU / Memory Reserved 由 VM configured 依 HCM 佔額規則加總；Disk Reserved 同 Disk Used；Used 來自 vCenter usage metrics | CPU / Memory 可受 `reserved_calculation_scope` 影響；Disk 佔額依 datastore 實際已用容量 |
+| Harvester | `provider_pool_id`、`name` | CPU/Memory Capacity 來自 node；Disk Capacity 使用 Longhorn `storageMaximum`；Disk Quota 使用 `(storageMaximum - storageReserved) * over-provisioning` | Committed 使用 Harvester / Kubernetes / Longhorn 同步回來的佔額；Used 來自 NodeMetrics / Longhorn `storageMaximum - storageAvailable` | Committed 沿用 provider 佔額口徑，不由 HCM VM 加總；Disk Used 視角需對齊 Harvester Capacity Used 分母 |
+| VMware Cloud Director | `provider_pool_id`、`name` | Capacity / Allocatable 預設使用 VDC limit / Storage Profile limit | Committed 使用 VCD `ComputeCapacity.Used` / `sum(VdcStorageProfiles[].StorageUsedMB)`；Used 僅在有實際 metrics 時填 | PAYG 下 VCD Used 是平台佔額，不視為 HCM metrics Used；VM `totalStorageAllocatedMb` 僅作 VM requested |
+| AWS | `provider_pool_id`、`name` | Capacity 通常 N/A；Quota 由 HCM 管理者設定或 service quota | Committed 由 instance type / EBS 依 HCM 佔額規則加總；Used 由 CloudWatch 有接才填 | CPU / Memory 可受 `committed_calculation_scope` 影響；Disk 關機仍占容量，不套用 scope |
+| vSphere | `provider_pool_id`、`name` | Capacity 來自 Cluster total；CPU 由 MHz / `cpu_mhz_per_core` 換算；Allocatable 預設套用 overcommit 或 HCM policy | CPU / Memory Committed 由 VM configured 依 HCM 佔額規則加總；Disk Committed 同 Disk Used；Used 來自 vCenter usage metrics | CPU / Memory 可受 `committed_calculation_scope` 影響；Disk 佔額依 datastore 實際已用容量 |
 
 填寫規範：
 
 - 若來源無對應值，可省略該欄位，不需以 0 假填。
 - 若容量欄位無法可靠換算，需在 `raw_summary` 註明原因與來源限制。
-- HCM UI 的 Pool bar 支援兩種視角：佔額視角使用 `*_reserved_* / *_allocatable_*`，使用量視角使用 `*_used_* / *_capacity_*`。Provider plugin 應盡量提供 capacity、allocatable、reserved、used；若 provider 無法提供 reserved，HCM 需由 VM requested 加總。CPU / Memory 依 Cloud `reserved_calculation_scope` 決定全部 VM 或僅開機 VM；Disk 預設加總全部 VM disk requested，因為關機不釋放磁碟空間。
+- HCM UI 的 Pool bar 支援兩種視角：佔額視角使用 `*_committed_* / *_allocatable_*`，使用量視角使用 `*_used_* / *_capacity_*`。Provider plugin 應盡量提供 capacity、allocatable、committed、used；若 provider 無法提供 committed，HCM 需由 VM requested 加總。CPU / Memory 依 Cloud `committed_calculation_scope` 決定全部 VM 或僅開機 VM；Disk 預設加總全部 VM disk requested，因為關機不釋放磁碟空間。
 
 ### 4.5 Sync Network Input
 

@@ -109,7 +109,7 @@ Provider 表單
 | 啟用狀態 | 控制是否可新增 connection | 使用者輸入 |
 | Site / Region / Env 設定 | Pool 補資料與總覽分類 | 使用者輸入 |
 | 配額超用政策 | 決定建立 VM 超出 Pool / Allocation 配額時是阻擋或只警示 | Cloud Provider 設定；AWS / VCD 預設不允許，vSphere / Harvester 預設允許 |
-| 佔額計算範圍 | 決定 CPU / Memory reserved 是否計入全部 VM 或僅開機 VM | Cloud Provider 設定；欄位為 `reserved_calculation_scope`，選項 `all_vms` / `powered_on_vms`；預設 `powered_on_vms`；Disk 不套用此設定，預設加總全部 VM disk requested；VCD / Harvester reserved 使用 provider 回報佔額，不套用此設定且不允許修改；Allocation 維持 VM requested quota usage 簡單口徑 |
+| 佔額計算範圍 | 決定 CPU / Memory committed 是否計入全部 VM 或僅開機 VM | Cloud Provider 設定；欄位為 `committed_calculation_scope`，選項 `all_vms` / `powered_on_vms`；預設 `powered_on_vms`；Disk 不套用此設定，預設加總全部 VM disk requested；VCD / Harvester committed 使用 provider 回報佔額，不套用此設定且不允許修改；Allocation 維持 VM requested quota usage 簡單口徑 |
 | Subnet Type 設定 | Network 同步後補齊 subnet 業務類型 | 使用者輸入 |
 | VM 表單規則 | VM Management 顯示哪些 VM 欄位與選項 | 使用者輸入 |
 

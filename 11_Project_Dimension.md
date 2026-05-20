@@ -34,7 +34,7 @@
 | 資料 | 用途 | 來源 |
 |---|---|---|
 | 配額使用率 | 顯示專案已領取的 Allocation 佔比 | `allocations` 加總 vs `projects` 預算 (若有) |
-| Pool 容量視角 | Cloud / Site / Pool 卡片可切換佔額或使用量 | 佔額：`pools.*_reserved_* / pools.*_allocatable_*`；使用量：`pools.*_used_* / pools.*_capacity_*` |
+| Pool 容量視角 | Cloud / Site / Pool 卡片可切換佔額或使用量 | 佔額：`pools.*_committed_* / pools.*_allocatable_*`；使用量：`pools.*_used_* / pools.*_capacity_*` |
 | 系統 VM 摘要 | 統計各系統下的虛擬機資源 | `vms` 依 `tags.system_id` 分群加總 |
 
 **Event**
@@ -42,7 +42,7 @@
 | UI 元件 | Event | 業務動作 | 異動/查詢資料 | 畫面結果 |
 |---|---|---|---|---|
 | 系統名稱連結 | 點擊 | 查看該系統的 VM 詳細清單 | 篩選 `vms` | 跳轉至 VM 管理頁並自動帶入篩選 |
-| 資源視角切換 | 點擊 | 切換專案頁 Cloud / Site / Pool 容量圖表 | 讀取 `pools` 中 reserved/quota 或 used/capacity 欄位 | 容量百分比與 bar 即時更新 |
+| 資源視角切換 | 點擊 | 切換專案頁 Cloud / Site / Pool 容量圖表 | 讀取 `pools` 中 committed/quota 或 used/capacity 欄位 | 容量百分比與 bar 即時更新 |
 
 ### 3.2 Pool 容量視角
 
@@ -50,7 +50,7 @@
 
 | 模式 | 分子 | 分母 | 用途 |
 |---|---|---|---|
-| 佔額 | `*_reserved_*` | `*_allocatable_*` | 查看專案相關 Pool 已被平台認定占用的 Quota 比例 |
+| 佔額 | `*_committed_*` | `*_allocatable_*` | 查看專案相關 Pool 已被平台認定占用的 Quota 比例 |
 | 使用量 | `*_used_*` | `*_capacity_*` | 查看專案相關 Pool 的實際消耗量佔 Capacity 比例 |
 
-若佔額視角超過 100%，代表 Pool reserved 已超出 Pool Allocatable；UI 顯示真實百分比，bar 視覺寬度最多 100%。
+若佔額視角超過 100%，代表 Pool committed 已超出 Pool Allocatable；UI 顯示真實百分比，bar 視覺寬度最多 100%。

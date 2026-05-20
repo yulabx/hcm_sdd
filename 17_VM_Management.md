@@ -116,7 +116,7 @@ VM Management 不負責建立 Project、System 或 Allocation。若使用者尚�
 | Pool Type | 篩選 Dedicated 或 Shared Pool | 使用者輸入、HCM Pool |
 | Cloud 條件 | 篩選指定 Cloud Connection | HCM Cloud |
 | Project / System 條件 | 篩選與使用者或業務歸屬相關的 Pool | HCM Project、System、Allocation |
-| Pool 容量摘要 | 依資源視角顯示佔額或使用量 | 佔額：reserved / allocatable；使用量：used / capacity |
+| Pool 容量摘要 | 依資源視角顯示佔額或使用量 | 佔額：committed / allocatable；使用量：used / capacity |
 | 資源視角 | 切換 Pool bar 語意 | 前端全域狀態，預設佔額 |
 
 **Event**
@@ -128,7 +128,7 @@ VM Management 不負責建立 Project、System 或 Allocation。若使用者尚�
 | Cloud Filter | 選擇 | 篩選指定 Cloud | 讀取 HCM Cloud / Pool | `GET /api/pools` 和 `GET /api/cloud-connections` | Pool 清單更新 |
 | Project Filter | 選擇 | 篩選指定 Project 可使用的 Pool | 讀取 Allocation 與 Project | `GET /api/allocations` 和 `GET /api/projects` | Pool 清單更新 |
 | System Filter | 選擇 | 篩選指定 System 可使用的 Pool | 讀取 Allocation 與 System | `GET /api/allocations` 和 `GET /api/systems` | Pool 清單更新 |
-| Resource View Toggle | 點擊 | 切換 Pool list 與 Pool detail 的容量圖表 | 讀取 HCM Pool `*_reserved_*`、`*_allocatable_*`、`*_used_*`、`*_capacity_*` 欄位 | 無額外 API | Pool bar 即時更新 |
+| Resource View Toggle | 點擊 | 切換 Pool list 與 Pool detail 的容量圖表 | 讀取 HCM Pool `*_committed_*`、`*_allocatable_*`、`*_used_*`、`*_capacity_*` 欄位 | 無額外 API | Pool bar 即時更新 |
 
 ### 4.3 Pool Detail 與資源摘要
 
@@ -152,14 +152,14 @@ VM Management 不負責建立 Project、System 或 Allocation。若使用者尚�
 | --- | --- | --- |
 | Pool 名稱與類型 | 告知目前管理範圍 | HCM Pool |
 | Cloud / Site / Env | 協助判斷 VM 位置與用途 | HCM Cloud、Pool |
-| CPU / Memory / Disk 容量摘要 | 依資源視角呈現 reserved / allocatable 或 used / capacity | HCM Pool |
+| CPU / Memory / Disk 容量摘要 | 依資源視角呈現 committed / allocatable 或 used / capacity | HCM Pool |
 | Provider 能力摘要 | 判斷建立與操作入口是否可用 | Provider Plugin 能力 |
 
 **Event**
 
 | UI 元件 | Event | 業務動作 | 異動/查詢資料 | HCM Backend API | 畫面結果 |
 | --- | --- | --- | --- | --- | --- |
-| Resource Bar | 顯示 | 依資源視角呈現 Pool 容量狀態 | 讀取 HCM Pool `*_capacity_*`、`*_allocatable_*`、`*_reserved_*`、`*_used_*` | `GET /api/pools` | 顯示佔額或使用量 |
+| Resource Bar | 顯示 | 依資源視角呈現 Pool 容量狀態 | 讀取 HCM Pool `*_capacity_*`、`*_allocatable_*`、`*_committed_*`、`*_used_*` | `GET /api/pools` | 顯示佔額或使用量 |
 | Add VM | 點擊 | 開始在目前 Pool 建立 VM | 查詢 Pool、Allocation、Catalog、Subnet | `GET /api/pools`、`GET /api/allocations`、`GET /api/templates` 和 `GET /api/subnets` | 開啟 VM 建立表單 |
 
 配額超用處理：
@@ -284,7 +284,7 @@ Shared Pool 以 Allocation 為額度邊界，因此 VM 需依 Allocation 分組�
 | Subnet / IP | VM 網路設定 | HCM Subnet、Allocation |
 | Security Group | VM 網路安全設定 | Provider Plugin，支援者才顯示 |
 | Initial Status | 建立完成後期望狀態 | 使用者輸入、Provider 能力 |
-| Quota Check | 避免超出 Pool Allocatable / Allocation Quota 可用額度 | Pool check 使用 VM requested 依 HCM 佔額規則換算後佔額；CPU / Memory 可受 `reserved_calculation_scope` 影響，Disk 依 provider disk 佔額規則；Allocation check 維持 VM requested quota usage |
+| Quota Check | 避免超出 Pool Allocatable / Allocation Quota 可用額度 | Pool check 使用 VM requested 依 HCM 佔額規則換算後佔額；CPU / Memory 可受 `committed_calculation_scope` 影響，Disk 依 provider disk 佔額規則；Allocation check 維持 VM requested quota usage |
 
 **Event**
 
