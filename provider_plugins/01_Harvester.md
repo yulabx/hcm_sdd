@@ -822,11 +822,13 @@ Content-Type: application/json
   },
   "type": "Opaque",
   "stringData": {
-    "userdata": "#cloud-config\nhostname: web-01\npackages:\n  - qemu-guest-agent\n",
-    "networkdata": "version: 1\nconfig:\n  - type: physical\n    name: enp1s0\n    subnets:\n      - type: static\n        address: 10.1.0.10/24\n        gateway: 10.1.0.1\n"
+    "userdata": "#cloud-config\nhostname: web-01\nusers:\n  - name: ubuntu\n    lock_passwd: false\n    plain_text_passwd: <set-by-user-or-generated-password>\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    groups: sudo\n    shell: /bin/bash\nssh_pwauth: true\npackages:\n  - qemu-guest-agent\nruncmd:\n  - systemctl enable --now qemu-guest-agent\n",
+    "networkdata": "version: 1\nconfig:\n  - type: physical\n    name: enp1s0\n    subnets:\n      - type: static\n        address: 10.1.0.10/24\n        gateway: 10.1.0.1\n        dns_nameservers:\n          - 8.8.8.8\n          - 8.8.4.4\n"
   }
 }
 ```
+
+`plain_text_passwd` 僅示範 cloud-init 欄位位置，SDD 不得放入真實密碼；實作時應由使用者輸入、系統產生或改用 SSH key 方式帶入。`metadata.namespace` 必須與 API path 的 namespace 一致，例如呼叫 `/api/v1/namespaces/default/secrets` 時需填 `default`。
 
 **上行 Request 範例（PUT，Secret 已存在）：**
 
