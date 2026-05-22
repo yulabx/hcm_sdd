@@ -741,7 +741,7 @@ Content-Type: application/json
 | VM name | VM 名稱 | metadata.name、hostname、PVC/Secret 名稱前綴 |
 | Image id | root disk 來源 | PVC annotation `harvesterhci.io/imageId` |
 | Image storageClassName | root disk StorageClass | PVC spec.storageClassName |
-| CPU | VM CPU | `spec.template.spec.domain.cpu.cores` |
+| CPU | VM CPU | `spec.template.spec.domain.cpu.cores × sockets × threads`；未提供 `sockets` / `threads` 時以 1 計 |
 | Memory | VM Memory | `spec.template.spec.domain.memory.guest` 與 resource limits/requests |
 | Disk size | root disk 大小 | PVC `resources.requests.storage` |
 | Subnet ref.id | VM network | `multus.networkName` |
@@ -894,7 +894,7 @@ Content-Type: application/json
         "hostname": "web-01",
         "evictionStrategy": "LiveMigrate",
         "domain": {
-          "cpu": { "cores": 4 },
+          "cpu": { "cores": 2, "sockets": 2, "threads": 1 },
           "memory": { "guest": "16Gi" },
           "resources": {
             "limits": { "memory": "16Gi" },
@@ -1014,7 +1014,7 @@ Authorization: Bearer <masked>
         "template": {
           "spec": {
             "domain": {
-              "cpu": { "cores": 4 },
+              "cpu": { "cores": 2, "sockets": 2, "threads": 1 },
               "memory": { "guest": "16Gi" }
             }
           }
@@ -1032,7 +1032,7 @@ Authorization: Bearer <masked>
 | `provider_vm_id` | `metadata.namespace` + `/` + `metadata.name` | 必填；作為 provider 端 VM 識別，後續開關機與狀態追蹤使用 |
 | `name` | `metadata.name` | 必填；直接作為 VM 顯示名稱 |
 | `status` | `status.printableStatus`（VM / VMI） | 必填；需先轉成 HCM 標準狀態 |
-| `cpu` | `spec.template.spec.domain.cpu.cores` | 需對齊基礎單位 (Millicores) |
+| `cpu` | `spec.template.spec.domain.cpu.cores × sockets × threads` | 需對齊基礎單位 (Millicores)；缺省的 `sockets` / `threads` 以 1 計，若未提供 CPU topology 才 fallback 至 `resources.requests.cpu` / `limits.cpu` |
 | `ram` | `spec.template.spec.domain.memory.guest` | 需對齊基礎單位 (Bytes) |
 | `disk` | `spec.template.spec.domain.devices.disks` | 需對齊基礎單位 (Bytes) |
 | `ip` | `status.interfaces[].ipAddress`（VMI） | 主要 IP；通常取第一張主要 NIC |
