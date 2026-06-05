@@ -34,7 +34,14 @@ HCM（Hybrid Cloud Management）Portal 的系統設計文件（SDD）。
    - [18_User_and_Role.md](./18_User_and_Role.md) — 使用者與角色管理
 
 6. **[provider_plugins/](./provider_plugins/)**
-   各 Provider 的實作差異文件，描述外部 API 上下行、欄位轉換與畫面差異。若你負責特定 Provider 的整合，閱讀對應文件前請先讀完 `02_Provider_Plugin_Model.md`。
+   各 Provider 的實作差異文件，描述介接流程、外部 API 上下行、欄位轉換與畫面差異。若你負責特定 Provider 的整合，閱讀對應文件前請先讀完 `02_Provider_Plugin_Model.md`，再讀 [00_Provider_Sequence_Diagrams.md](./provider_plugins/00_Provider_Sequence_Diagrams.md) 建立共通流程與各 Provider 操作時序的整體觀。
+
+   Provider 文件建議閱讀順序：
+   - [00_Provider_Sequence_Diagrams.md](./provider_plugins/00_Provider_Sequence_Diagrams.md) — 共通介接流程、各 Provider 的連線驗證、同步與 VM 操作 sequence diagrams
+   - [01_Harvester.md](./provider_plugins/01_Harvester.md) — Harvester Provider 實作差異
+   - [02_VMware_Cloud_Director.md](./provider_plugins/02_VMware_Cloud_Director.md) — VMware Cloud Director Provider 實作差異
+   - [03_AWS.md](./provider_plugins/03_AWS.md) — AWS Provider 實作差異
+   - [04_vSphere.md](./provider_plugins/04_vSphere.md) — vSphere Provider 實作差異
 
 ---
 
@@ -59,7 +66,9 @@ HCM（Hybrid Cloud Management）Portal 的系統設計文件（SDD）。
                              │ 外部 API / SDK
 ┌────────────────────────────▼────────────────────────────────────────┐
 │  Provider 外部 API 實作                                               │
-│  provider_plugins/aws.md · vcd.md · harvester.md · vsphere.md        │
+│  provider_plugins/00_Provider_Sequence_Diagrams.md                  │
+│  provider_plugins/01_Harvester.md · 02_VMware_Cloud_Director.md     │
+│  provider_plugins/03_AWS.md · 04_vSphere.md                         │
 └────────────────────────────┬────────────────────────────────────────┘
                              │ 資料模型
 ┌────────────────────────────▼────────────────────────────────────────┐
@@ -81,7 +90,7 @@ HCM（Hybrid Cloud Management）Portal 的系統設計文件（SDD）。
 | 產品 / BA | `00`、`01`、`10`、`11`、功能文件 |
 | 前端開發 | `00`、`03`、`10`、`11`、功能文件 |
 | 後端開發 | `00`、`01`、`02`、`03` |
-| Provider 整合 | `02`、對應 `provider_plugins/` |
+| Provider 整合 | `02`、`provider_plugins/00`、對應 Provider 文件 |
 | QA | `01`（狀態與資料規則）、`10`（資源概念）、功能文件（Event 規格） |
 | 運維 / 系統管理員 | `10`、`11`、`13`、`14`、`18` |
 
