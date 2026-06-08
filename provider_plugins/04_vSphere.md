@@ -19,25 +19,25 @@ HCM 中的 Cloud / Provider ID 可以 be 業務命名；Driver ID 固定為 `vsp
 
 ### 2.1 掛載點對照表
 
-| 02 規範掛載點 | vSphere 是否支援 | vSphere 文件章節 | 標準輸入 | 標準輸出 | 外部介接章節 | 影響的 HCM 資料 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Provider 授權 | 支援 | Auth 與連線設定 | Connection Auth Input | Auth Result | 5.1 授權/登入 | Cloud Connection |
-| 同步資源池 | 支援 | Cluster / Pool 映射 | Sync Pools Input | Pool Sync Result | 5.2 同步 Cluster / Pool | Pool |
-| 同步網路 | 支援 | Network / Subnet 映射 | Sync Network Input | Network Sync Result | 5.3 同步 Network | Subnet |
-| 同步 VM 規格來源 | 支援 | Template Catalog 映射 | Sync VM Catalog Input | VM Catalog Result | 5.4 同步 Template | Pool VM Catalog |
-| 同步 VM 清單 | 支援 | VM 映射、狀態映射 | Sync VM Inventory Input | VM Inventory Result | 5.5 同步 VM 清單 | VM |
-| Allocation 附加資源 | 不支援 | 功能畫面差異 | Allocation Extension Input | Allocation Extension Result | 不支援 | 無 |
-| 建立 VM | 不支援 | 功能畫面差異 | Create VM Input | Create VM Result | 不支援 | 無 |
-| VM 開機 | 不支援 | 功能畫面差異 | VM Power Input | VM Power Result | 不支援 | 無 |
-| VM 關機 | 不支援 | 功能畫面差異 | VM Power Input | VM Power Result | 不支援 | 無 |
-| VM 狀態追蹤 | 不支援 | 功能畫面差異 | VM Status Input | VM Status Result | 不支援 | 無 |
+| 02 規範掛載點 | vSphere 是否支援 | 標準輸入 | 標準輸出 | 外部介接章節 | 影響的 HCM 資料 |
+| --- | --- | --- | --- | --- | --- |
+| Provider 授權 | 支援 | Connection Auth Input | Auth Result | 5.1 授權/登入 | Cloud Connection |
+| 同步資源池 | 支援 | Sync Pools Input | Pool Sync Result | 5.2 同步 Cluster / Pool | Pool |
+| 同步網路 | 支援 | Sync Network Input | Network Sync Result | 5.3 同步 Network | Subnet |
+| 同步 VM 規格來源 | 支援 | Sync VM Catalog Input | VM Catalog Result | 5.4 同步 Template | Pool VM Catalog |
+| 同步 VM 清單 | 支援 | Sync VM Inventory Input | VM Inventory Result | 5.5 同步 VM 清單 | VM |
+| Allocation 附加資源 | 不支援 | Allocation Extension Input | Allocation Extension Result | 不支援 | 無 |
+| 建立 VM | 不支援 | Create VM Input | Create VM Result | 不支援 | 無 |
+| VM 開機 | 不支援 | VM Power Input | VM Power Result | 不支援 | 無 |
+| VM 關機 | 不支援 | VM Power Input | VM Power Result | 不支援 | 無 |
+| VM 狀態追蹤 | 不支援 | VM Status Input | VM Status Result | 不支援 | 無 |
 
 ### 2.2 標準輸入/輸出落地表
 
 | 02 標準資料 | vSphere 對應欄位/概念 | Provider 文件章節 | 轉換或限制 |
 | --- | --- | --- | --- |
-| Connection Auth Input | Base URL、Token、Pool Filter | Auth 與連線設定 | Token 以 Bearer Token 呼叫介接 API |
-| Auth Result | 介接 API health 成功狀態 | 授權/登入 | GET `/health` 成功代表可連線 |
+| Connection Auth Input | vCenter Host、Port、User、Password、Pool Filter | Auth 與連線設定 | 以 vCenter 連線資訊呼叫介接 API /getToken 取得 access token，之後呼叫其他介接 API 時皆須帶上此 token 以取得授權。 |
+| Auth Result | 介接 API `/getToken` 成功狀態 | 授權/登入 | `/getToken` 成功代表可連線 |
 | Sync Pools Input | Cloud Connection、cluster scope | 同步 Cluster / Pool | vSphere 以 Cluster 作為 HCM Pool |
 | Pool Sync Result | `/clusters` records | Cluster / Pool 映射 | 需對齊持久層基礎單位 (Bytes/Millicores) |
 | Sync Network Input | Cloud Connection、cluster_ref | 同步 Network | 可依 cluster_refs 過濾 |
@@ -53,7 +53,7 @@ HCM 中的 Cloud / Provider ID 可以 be 業務命名；Driver ID 固定為 `vsp
 
 ## 3. Auth 與連線設定
 
-vSphere Connection 指向 HCM 可呼叫的 vSphere 介接 API，而不是讓前端直接連 vCenter。介接 API 內部可透過 pyVmomi 或其他既有機制讀取 vSphere inventory。
+vSphere Connection 指向 HCM 可呼叫的 vSphere Adapter 介接 API，而不是讓前端直接連 vCenter。介接 API 內部可透過 pyVmomi 或其他既有機制讀取 vSphere inventory。
 
 授權畫面的顯示規則與事件行為，統一定義於 `4.1 Provider 授權差異區詳情`。
 
@@ -61,16 +61,19 @@ vSphere Connection 指向 HCM 可呼叫的 vSphere 介接 API，而不是讓前�
 | --- | --- | --- | --- | --- |
 | Cloud | 選擇 vSphere Provider | 是 | vSphere |
 | Label | HCM 內顯示的連線名稱 | 是 | vSphere Taipei |
-| Base URL | vSphere 介接 API Endpoint | 是 | `https://vsphere-api.example.com` | 可填 root 或 health/clusters 等 endpoint，HCM 會視為 root |
+| Connection Method | 連線 vSphere 方式 | 是 | vSphere Adapter API | 不知道幹嘛用的，要問 Fuyu |
+| Host | vCenter Host | 是 | `10.254.10.9` | 
+| Port | vCenter Port | 是 | `443` |
+| User | vCenter Username | 是 | `administrator@vsphere.local` |
+| Password | vCenter Password | 是 | `your-password` | 必須遮罩 |
 | Pool Filter | 限制同步 Cluster / Resource Pool 範圍 | 否 | `domain-c1` | 多 cluster 情境可使用 |
-| Auth Type | 授權方式 | 是 | Token | vSphere 使用 Token |
-| Token | 介接 API token | 是 | `<masked>` | 必須遮罩 |
+| Auth Type | 授權方式 | 是 | session token | 不知道幹嘛用的，要問 Fuyu |
 
 ## 4. 功能畫面差異
 
 | 功能 | 畫面/流程位置 | 畫面差異 | 欄位/選項差異 | 可操作能力 | 業務限制/提示 |
 | --- | --- | --- | --- | --- | --- |
-| Cloud Settings | Connection 表單 | 顯示 vSphere 介接 API 設定 | Base URL、Pool Filter、Token | 可建立/更新連線 | Token 必須遮罩 |
+| Cloud Settings | Connection 表單 | 顯示 vSphere 介接 API 設定 | vCenter Host、Port、User、Password、Pool Filter | 可建立/更新連線 | Password 必須遮罩 |
 | Cloud Settings | 同步資料 Wizard | Pool 為 Cluster；Template 為 vSphere Template | 同步 Cluster、Network、Template、VM | 可同步資料 | Network CIDR 可能需人工補齊 |
 | Allocation Management | Shared Allocation 表單 | 使用共通欄位 | Project、System、Quota、Subnet | 不建立 Provider 附加資源 | 不顯示 Provider Extension |
 | VM Management | VM 清單 | 顯示同步回來的 vSphere VM | power_state、IP、Template 來源 | 目前以檢視同步資料為主 | 建立 VM 走既有 Terraform 流程；HCM 不直接提供 vSphere 建立/開關機 |
@@ -79,9 +82,9 @@ vSphere Connection 指向 HCM 可呼叫的 vSphere 介接 API，而不是讓前�
 
 | Auth Type | 顯示欄位/區塊 | 主要操作 | 畫面輸出 | 備註 |
 | --- | --- | --- | --- | --- |
-| `token` | 不顯示授權差異區 | 儲存 Connection 後直接進同步 | 無額外授權畫面 | Token 可用性由 `/health` 回應判斷 |
+| `session token` | 不顯示授權差異區 | 儲存 Connection 後直接進同步 | 無額外授權畫面 | 以連線資訊呼叫 vSphere Adapter API `/getToken` 取得 Token ，其可用性也可由 `/health` 回應判斷。 |
 
-#### 4.1.1 token
+#### 4.1.1 Connection 表單
 
 **畫面示意圖**
 
@@ -91,28 +94,35 @@ vSphere Connection 指向 HCM 可呼叫的 vSphere 介接 API，而不是讓前�
 +--------------------------------------------------------------+
 | Provider: vSphere                                              |
 | Label: vSphere Taipei                                          |
-| Base URL: https://vsphere-api.example.com                     |
+| Connection Method: [vSphere Adapter API ▼]                    |
+| Host: x.x.x.x                                                 |
+| Port: 443                                                     |
+| User: abc                                                     |
+| Password: ********                                            |
+| Insecure: [ ]                                                 |
 | Pool Filter: domain-c1 (optional)                             |
-| Auth Type: token                                               |
-| Token: ********                                                |
+| Auth Type: session token                                      |
 +--------------------------------------------------------------+
-| Provider 授權差異區：不顯示                                      |
-| 說明：儲存後直接以 Bearer Token 呼叫 vSphere 介接 API           |
+| Provider 授權差異區：vSphere Adapter API                        |
+| 說明：儲存後先以 Host / Port /User / Password                    |
+|      向 vSphere Adapter API 取得 Session Token，               |
+|      後續呼叫帶上該 Token 取得授權。若 Token 不存在、               |
+|      過期或驗證失敗，系統須重新以連線資訊取得新的 Token。            |
 +--------------------------------------------------------------+
 ```
 
 | Event/動作 | 觸發 | 成功結果 | 失敗結果 |
 | --- | --- | --- | --- |
 | 儲存 Connection | 點擊儲存 | 進入可同步狀態 | 顯示連線建立失敗訊息 |
-| 執行授權驗證 | 同步前觸發 `GET /health` | 健康檢查成功，進入後續流程 | 顯示 token 無效或 API 不可用訊息 |
+| 執行授權驗證 | 同步前觸發 `/getToken` | 健康檢查成功，進入後續流程 | 顯示連線資訊無效或 API 不可用訊息 |
 
 ## 5. 外部介接上下行與範例
 
-本章列出 vSphere Provider Plugin 需要呼叫的外部 API。URL 皆以 Connection 表單的 `Base URL` 清理後作為 root，例如 `{baseUrl} = https://vsphere-api.example.com`。所有 request 皆需帶入授權 header：
+本章列出 vSphere Provider Plugin 需要呼叫的 vSphere Adapter API。HCM 先以 Connection 表單的連線資訊呼叫 `/getToken` 取得 access token。 之後呼叫其他介接 API 時皆須於 request header 帶上此 access token 以取得授權：
 
 | Header | 值 | 說明 |
 | --- | --- | --- |
-| Authorization | `Bearer <masked>` | vSphere 介接 API token，一律遮罩 |
+| Authorization | `Bearer <masked>` | vSphere Adapter API /getToken 回應的 token，一律遮罩 |
 | Content-Type | `application/json` | JSON API 使用 |
 
 ### 5.1 授權/登入
