@@ -4,7 +4,7 @@
 
 vSphere Provider Plugin 用於透過既有 vSphere 介接 API 取得 Cluster、Network、Template 與 VM inventory，轉成 HCM 標準資料供 Cloud Settings 與 VM Management 查詢使用。
 
-HCM 中的 Cloud / Provider ID 可以 be 業務命名；Driver ID 固定為 `vsphere`，用來套用本文件定義的 Provider Plugin 規格。
+HCM 中的 Cloud / Provider ID 可以是業務命名；Driver ID 固定為 `vsphere`，用來套用本文件定義的 Provider Plugin 規格。
 
 | 項目 | 說明 |
 | --- | --- |
@@ -21,11 +21,11 @@ HCM 中的 Cloud / Provider ID 可以 be 業務命名；Driver ID 固定為 `vsp
 
 | 02 規範掛載點 | vSphere 是否支援 | 標準輸入 | 標準輸出 | 外部介接章節 | 影響的 HCM 資料 |
 | --- | --- | --- | --- | --- | --- |
-| Provider 授權 | 支援 | Connection Auth Input | Auth Result | 5.1 授權/登入 | Cloud Connection |
-| 同步資源池 | 支援 | Sync Pools Input | Pool Sync Result | 5.2 同步 Cluster / Pool | Pool |
-| 同步網路 | 支援 | Sync Network Input | Network Sync Result | 5.3 同步 Network | Subnet |
-| 同步 VM 規格來源 | 支援 | Sync VM Catalog Input | VM Catalog Result | 5.4 同步 Template | Pool VM Catalog |
-| 同步 VM 清單 | 支援 | Sync VM Inventory Input | VM Inventory Result | 5.5 同步 VM 清單 | VM |
+| Provider 授權 | 支援 | Connection Auth Input | Auth Result | 6.1 取得 Token | Cloud Connection |
+| 同步資源池 | 支援 | Sync Pools Input | Pool Sync Result | 6.3 同步 Cluster / Pool | Pool |
+| 同步網路 | 支援 | Sync Network Input | Network Sync Result | 6.4 同步 Network | Subnet |
+| 同步 VM 規格來源 | 支援 | Sync VM Catalog Input | VM Catalog Result | 6.5 同步 Template | Pool VM Catalog |
+| 同步 VM 清單 | 支援 | Sync VM Inventory Input | VM Inventory Result | 6.6 同步 VM 清單 | VM |
 | Allocation 附加資源 | 不支援 | Allocation Extension Input | Allocation Extension Result | 不支援 | 無 |
 | 建立 VM | 不支援 | Create VM Input | Create VM Result | 不支援 | 無 |
 | VM 開機 | 不支援 | VM Power Input | VM Power Result | 不支援 | 無 |
@@ -37,7 +37,7 @@ HCM 中的 Cloud / Provider ID 可以 be 業務命名；Driver ID 固定為 `vsp
 | 02 標準資料 | vSphere 對應欄位/概念 | Provider 文件章節 | 轉換或限制 |
 | --- | --- | --- | --- |
 | Connection Auth Input | vCenter Host、Port、User、Password、Pool Filter | Auth 與連線設定 | 以 vCenter 連線資訊呼叫介接 API /getToken 取得 access token，之後呼叫其他介接 API 時皆須帶上此 token 以取得授權。 |
-| Auth Result | 介接 API `/getToken` 成功狀態 | 授權/登入 | `/getToken` 成功代表可連線 |
+| Auth Result | 介接 API `/getToken` 成功狀態 | 取得 Token | `/getToken` 成功代表可連線並回傳 token、expires_at、host、port |
 | Sync Pools Input | Cloud Connection、cluster scope | 同步 Cluster / Pool | vSphere 以 Cluster 作為 HCM Pool |
 | Pool Sync Result | `/clusters` records | Cluster / Pool 映射 | 需對齊持久層基礎單位 (Bytes/Millicores) |
 | Sync Network Input | Cloud Connection、cluster_ref | 同步 Network | 可依 cluster_refs 過濾 |
@@ -106,7 +106,7 @@ vSphere Connection 指向 HCM 可呼叫的 vSphere Adapter 介接 API，而不�
 | Provider 授權差異區：vSphere Adapter API                        |
 | 說明：儲存後先以 Host / Port /User / Password                    |
 |      向 vSphere Adapter API 取得 Session Token，               |
-|      後續呼叫帶上該 Token 取得授權。若 Token 不存在、               |
+|      後續呼叫其他API須帶上該 Token 取得授權。若 Token 不存在、      |
 |      過期或驗證失敗，系統須重新以連線資訊取得新的 Token。            |
 +--------------------------------------------------------------+
 ```
@@ -116,44 +116,262 @@ vSphere Connection 指向 HCM 可呼叫的 vSphere Adapter 介接 API，而不�
 | 儲存 Connection | 點擊儲存 | 進入可同步狀態 | 顯示連線建立失敗訊息 |
 | 執行授權驗證 | 同步前觸發 `/getToken` | 健康檢查成功，進入後續流程 | 顯示連線資訊無效或 API 不可用訊息 |
 
-## 5. 外部介接上下行與範例
+## 5. vSphere Adapter API 介接架構
 
-本章列出 vSphere Provider Plugin 需要呼叫的 vSphere Adapter API。HCM 先以 Connection 表單的連線資訊呼叫 `/getToken` 取得 access token。 之後呼叫其他介接 API 時皆須於 request header 帶上此 access token 以取得授權：
+本章說明 HCM 為何透過 vSphere Adapter API 介接 vCenter、整體部署拓樸，以及 token 取得與失效後的處理流程，作為閱讀後續「外部介接上下行與範例」前的背景。
+
+### 5.1 背景與目的
+
+與 vCenter 溝通的成熟方案是 Python 的 pyVmomi，但 HCM 主程式並非以 Python 實作。為了讓 HCM 能使用 pyVmomi 的能力，pyVmomi 被包成一支獨立的 Python REST API（以下稱 vSphere Adapter API），HCM 透過 HTTP 呼叫此介接層，不直接接觸 vCenter SOAP 介面。
+
+vSphere Adapter API 提供 `/getToken`、`/health`、`/clusters`、`/networks`、`/templates`、`/vms` 等端點；除 `/getToken` 外皆須以 `Authorization: Bearer <token>` 授權。token 是 stateless JWT 由 `/getToken` 取得，內含加密後的 vCenter 連線資訊；HCM 端需保管 token 與其效期 `expires_at`。
+
+| 項目 | 說明 |
+| --- | --- |
+| HCM 主程式 | 非 Python（透過 HTTP 介接 Adapter） |
+| Adapter 介接層 | Python（FastAPI + pyVmomi） |
+| 後端目標 | vCenter (vSphere) |
+| 授權方式 | Bearer Token（stateless JWT） |
+
+### 5.2 整體架構
+
+```text
+                 ┌─────────────────────────────┐
+      HCM       │   Load Balancer (HTTPS)     │
+        │        └─────────────┬───────────────┘
+        │  Bearer token        │
+        ▼                      ▼
+  ┌──────────────┐      ┌──────────────┐     每台共用同一把金鑰
+  │ Adapter #1   │ ...  │ Adapter #N   │     （stateless，可水平擴展）
+  │ FastAPI +    │      │ FastAPI +    │
+  │ pyVmomi      │      │ pyVmomi      │
+  └──────┬───────┘      └──────┬───────┘
+         │                     │
+         └──────────┬──────────┘
+                    ▼
+                ┌────────┐
+                │ vCenter│
+                └────────┘
+```
+
+對 HCM 介接的影響：
+
+- Adapter 後可有多台機器，HCM 可經 Load Balancer 呼叫，**不需指定打到哪一台**；任一台 Adapter 都能以同一把金鑰驗章並執行請求。
+- Adapter 端為 stateless（不保存 session），HCM 端也**不需追蹤 session keepalive**，只要保管 `/getToken` 取得的 token。
+- 若 token 過期或 Adapter 金鑰輪替，HCM 任何 API 都會收到 Http Status `401`，此時依 §5.3 流程重新呼叫 `/getToken`。
+
+### 5.3 認證與操作流程
+
+```mermaid
+sequenceDiagram
+    participant HCM as HCM
+    participant API as vSphere Adapter API (FastAPI + pyVmomi)
+    participant VC as vCenter
+
+    Note over HCM,VC: ① 取得 token
+    HCM->>API: POST /getToken（host, port, 帳密）
+    API->>VC: SmartConnect 驗證連線
+    VC-->>API: 連線成功
+    Note right of API: Fernet 加密帳密 → 簽 JWT<br/>Adapter 端不儲存任何狀態
+    API-->>HCM: Http Status 200 · token + expires_at + host + port
+
+    Note over HCM,VC: ② 後續操作（同步 / 查詢）
+    HCM->>API: GET /clusters（Bearer token）
+    Note right of API: 驗章 + 驗 exp → 解密取出帳密
+    API->>VC: connect → 取資料
+    VC-->>API: 回傳結果
+    API-->>HCM: Http Status 200 · 標準化 records[]
+
+    Note over HCM,VC: ③ token 過期 / 金鑰輪替
+    HCM->>API: GET /vms（token 失效）
+    API-->>HCM: Http Status 401 · { error, message }
+    Note over HCM: 重新呼叫 ① POST /getToken
+
+    Note over HCM,VC: ④ vCenter 不可達（token 仍有效）
+    HCM->>API: GET /clusters（Bearer token）
+    API->>VC: connect → 失敗
+    API-->>HCM: Http Status 502 · { error: "vcenter_unreachable", ... }
+    Note over HCM: 稍後重試,不必重新登入
+```
+
+> 若檢視環境無法渲染 Mermaid，可直接看下方靜態圖檔（內容相同）：
+
+![認證與操作流程](vsphere_auth_flow.png)
+
+HCM 端對接的三個關鍵：
+
+- **取得 token**：`POST /getToken` 成功才回 token；Adapter 會以收到的帳密實際連一次 vCenter 驗證。vCenter 拒帳密回 `401 vcenter_unauthorized`，vCenter 不可達回 `502 vcenter_unreachable`。成功時回應除 `token` 外還包含 `expires_at`、`host`、`port`，HCM 應記下 `expires_at` 作為主動換 token 的依據（見 §6.1）。
+- **後續操作**：所有同步、查詢 API 一律帶 `Authorization: Bearer <token>`。Adapter 為 stateless，每次請求才會連線 vCenter；HCM 端不需任何 session keepalive。
+- **失效處理**：以 HTTP status 區分故障類型——
+  - `401`（auth 問題，如 token 過期、Adapter 金鑰輪替、`/getToken` 帳密錯）：HCM 必須重新呼叫 `POST /getToken`。
+  - `502`（vCenter 不可達，token 本身仍有效）：HCM **不需重新登入**，稍後重試即可。
+  - 錯誤 body 採統一結構 `{ error, message }`，error_code 列舉見 §6 章首「通用錯誤回應」。
+
+## 6. 外部介接上下行與範例
+
+本章列出 vSphere Provider Plugin 需要呼叫的 vSphere Adapter API。HCM 先以 Connection 表單的連線資訊呼叫 `/getToken` 取得 access token（見 §6.1），之後呼叫其他介接 API 時皆須於 request header 帶上此 access token 以取得授權：
 
 | Header | 值 | 說明 |
 | --- | --- | --- |
 | Authorization | `Bearer <masked>` | vSphere Adapter API /getToken 回應的 token，一律遮罩 |
 | Content-Type | `application/json` | JSON API 使用 |
 
-### 5.1 授權/登入
+**通用錯誤回應**
+
+§6 所有端點的錯誤回應採統一 JSON schema：
+
+```json
+{ "error": "<error_code>", "message": "<human readable>" }
+```
+
+`error_code` 對照表：
+
+| `error` | HTTP | 用途 |
+| --- | --- | --- |
+| `missing_bearer` | 401 | request 沒帶 `Authorization: Bearer` header |
+| `token_expired` | 401 | JWT `exp` 過期 |
+| `token_invalid` | 401 | 驗章 / 解密 / payload 異常 |
+| `vcenter_unauthorized` | 401 | `/getToken` 時 vCenter 拒帳密（`InvalidLogin`） |
+| `vcenter_unreachable` | 502 | vCenter network / DNS / timeout，token 本身仍有效 |
+
+HCM 端解讀規則：
+
+- **401**：auth 問題，HCM 應重新呼叫 `/getToken`（使用者修 Connection 帳密、或拿到新 token 後重試）。
+- **502**：vCenter 端故障，token 與 Adapter 都正常；HCM 應**稍後重試，不必重新登入**。
+
+### 6.1 取得 Token
+
+`/getToken` 是 vSphere Adapter API **唯一不需 Bearer token 授權**的端點。HCM 以 Connection 表單上的 vCenter 連線資訊呼叫此 API，Adapter 端會以該帳密實際連一次 vCenter 驗證，成功才回 token。
 
 | 項目 | 說明 |
 | --- | --- |
-| Method | GET |
-| URL | `{baseUrl}/health` |
-| 上行 | Header `Authorization: Bearer <masked>` |
-| 下行 | HTTP 200 即視為可用 |
-| HCM 取用 | Connection 授權狀態 |
-
-```http
-GET {baseUrl}/health
-Authorization: Bearer <masked>
-```
-
-### 5.2 同步 Cluster / Pool
-
-#### 5.2.1 API 清單
-
-| 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
-| --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{baseUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes` |
-
-#### 5.2.2 上下行範例
+| Method | POST |
+| URL | `{adapterApiUrl}/getToken` |
+| 上行 | JSON body：`host`、`port`、`username`、`password`、`insecure` |
+| 下行 | `200 { token, expires_at, host, port }`；vCenter 拒帳密回 `401 { error: "vcenter_unauthorized", message }`；vCenter 不可達回 `502 { error: "vcenter_unreachable", message }`（共用 error schema 見章首） |
+| HCM 取用 | `token` → Connection 授權資料；`expires_at` → 主動換 token 排程；`host`、`port` → 稽核與比對 token 對應 vCenter |
 
 **上行 Request 範例：**
 
 ```http
-GET {baseUrl}/clusters
+POST {adapterApiUrl}/getToken
+Content-Type: application/json
+
+{
+  "host": "10.254.10.9",
+  "port": 443,
+  "username": "administrator@vsphere.local",
+  "password": "your-password",
+  "insecure": false
+}
+```
+
+**下行 Response 範例：**
+
+```json
+{
+  "token": "<masked>",
+  "expires_at": "2026-06-09T18:30:00+08:00",
+  "host": "10.254.10.9",
+  "port": 443
+}
+```
+
+| 欄位 | 說明 |
+| --- | --- |
+| `token` | Bearer token；後續所有 API 帶於 `Authorization: Bearer <token>` |
+| `expires_at` | ISO 8601 格式，**台北時區 UTC+8 帶 offset**（例：`2026-06-09T18:30:00+08:00`）。HCM 可解析為時刻，在過期前主動重新呼叫 `/getToken`，不必只靠 401 被動觸發 |
+| `host` | Adapter 回傳此 token 對應的 vCenter host（同上行 `host`），HCM 可比對與 Connection 設定一致 |
+| `port` | Adapter 回傳此 token 對應的 vCenter port，同上 |
+
+**錯誤回應範例：**
+
+vCenter 拒帳密（HTTP 401）：
+
+```json
+{ "error": "vcenter_unauthorized", "message": "vCenter rejected credentials" }
+```
+
+vCenter 不可達（HTTP 502）：
+
+```json
+{ "error": "vcenter_unreachable", "message": "cannot reach vCenter at 10.254.10.9:443" }
+```
+
+對應 02 規範掛載點：Provider 授權；對應標準輸出：Auth Result。
+
+### 6.2 連線健康檢查
+
+`/health` 不負責發 token，只負責驗證 **token 仍有效** 且 **vCenter 可連線**，並回報 token 到期時間。HCM 可在開始同步前先做一次健康檢查；若回 `401`，依 §6.1 重新取 token。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | GET |
+| URL | `{adapterApiUrl}/health` |
+| 上行 | Header `Authorization: Bearer <masked>` |
+| 下行 | `200 { host, port, vcenter_connected: true, expires_at }`；token 失效回 `401 { error, message }`；token 有效但 vCenter 不可達回 `502 { error: "vcenter_unreachable", message, host, port, vcenter_connected: false, expires_at }`（共用 error schema 見章首） |
+| HCM 取用 | `host`、`port` → 比對 token 對應 vCenter；`expires_at` → 換 token 排程的對齊點；`vcenter_connected` → 健康狀態 |
+
+**上行 Request 範例：**
+
+```http
+GET {adapterApiUrl}/health
+Authorization: Bearer <masked>
+```
+
+**下行 Response 範例：**
+
+```json
+{
+  "host": "10.254.10.9",
+  "port": 443,
+  "vcenter_connected": true,
+  "expires_at": "2026-06-09T18:30:00+08:00"
+}
+```
+
+| 欄位 | 說明 |
+| --- | --- |
+| `host` | token 對應 vCenter host；若同一 Adapter 後管多組 vCenter，HCM log 可明確標出檢查的是哪一台 |
+| `port` | token 對應 vCenter port |
+| `vcenter_connected` | Adapter 此次能否成功連到 vCenter。200 時恆為 `true`；502 時為 `false`（同 body 含 `error: "vcenter_unreachable"`） |
+| `expires_at` | 格式同 §6.1，由 token payload 的 `exp` 換算為台北時區 ISO 字串。即使 HCM 遺失原本 `/getToken` 的 `expires_at`，仍可透過 `/health` 再次取得 |
+
+**錯誤回應範例：**
+
+token 失效（HTTP 401，由 §6 章首通用 error schema 處理）：
+
+```json
+{ "error": "token_expired", "message": "JWT exp claim has passed" }
+```
+
+token 有效但 vCenter 不可達（HTTP 502）；body 額外帶 health 欄位，HCM 可一次拿到「token 仍有效 + vCenter 故障 + 剩餘有效期」三項資訊：
+
+```json
+{
+  "error": "vcenter_unreachable",
+  "message": "cannot reach vCenter at 10.254.10.9:443",
+  "host": "10.254.10.9",
+  "port": 443,
+  "vcenter_connected": false,
+  "expires_at": "2026-06-09T18:30:00+08:00"
+}
+```
+
+### 6.3 同步 Cluster / Pool
+
+#### 6.3.1 API 清單
+
+| 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | GET | `{adapterApiUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes` |
+
+#### 6.3.2 上下行範例
+
+**上行 Request 範例：**
+
+```http
+GET {adapterApiUrl}/clusters
 Authorization: Bearer <masked>
 Accept: application/json
 ```
@@ -173,13 +391,14 @@ Accept: application/json
       "total_storage_bytes": 2199023255552,
       "free_storage_bytes": 1099511627776,
       "used_storage_bytes": 1099511627776,
-      "uncommitted_storage_bytes": 412316860416
+      "uncommitted_storage_bytes": 412316860416,
+      "provisioned_storage_bytes": 1511828488192
     }
   ]
 }
 ```
 
-#### 5.2.3 掛載點輸出
+#### 6.3.3 掛載點輸出
 
 | 標準輸出欄位（Pool Sync Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
@@ -219,20 +438,20 @@ cpu_allocatable_millicores = cpu_capacity_millicores * cpu_allocatable_overcommi
 
 > UI 資源條顯示規則：Pool bar 支援「佔額」與「使用量」兩種視角。佔額視角使用 `*_committed_* / *_allocatable_*`；vSphere CPU / Memory committed 由 VM 清單 configured spec 依 Cloud `committed_calculation_scope` 加總，Disk committed 則同 `disk_used_bytes`，以 datastore 實際已用容量作為佔額口徑。使用量視角使用 `*_used_* / *_capacity_*`，來源為 `/clusters` 的 CPU、Memory、Storage used 欄位。
 
-### 5.3 同步 Network
+### 6.4 同步 Network
 
-#### 5.3.1 API 清單
+#### 6.4.1 API 清單
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{baseUrl}/networks` | 取得 Network / Portgroup | 無 body | `records[].network_ref`、`name`、`cluster_refs`、`cluster_names` |
+| 1 | GET | `{adapterApiUrl}/networks` | 取得 Network / Portgroup | 無 body | `records[].network_ref`、`name`、`cluster_refs`、`cluster_names` |
 
-#### 5.3.2 上下行範例
+#### 6.4.2 上下行範例
 
 **上行 Request 範例：**
 
 ```http
-GET {baseUrl}/networks
+GET {adapterApiUrl}/networks
 Authorization: Bearer <masked>
 Accept: application/json
 ```
@@ -244,7 +463,7 @@ Accept: application/json
   "records": [
     {
       "network_ref": "network-100",
-      "name": "192.168.1.X",
+      "name": "vSwitch_192.168.1.X",
       "cluster_refs": ["domain-c1"],
       "cluster_names": ["Cluster-Prod"]
     }
@@ -252,7 +471,7 @@ Accept: application/json
 }
 ```
 
-#### 5.3.3 掛載點輸出
+#### 6.4.3 掛載點輸出
 
 | 標準輸出欄位（Network Sync Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
@@ -268,20 +487,20 @@ Accept: application/json
 | `ref.pool_ref_ids` | `cluster_refs[]` | 追蹤 Network 隸屬的所有 Cluster；透過 targetPoolRefIds 路徑寫入 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 Subnet |
 
-### 5.4 同步 Template
+### 6.5 同步 Template
 
-#### 5.4.1 API 清單
+#### 6.5.1 API 清單
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{baseUrl}/templates` | 取得 vSphere Template | 無 body | `records[].vm_ref`、`name`、`cpu_count`、`memory_gib`、`disk_total_gib` |
+| 1 | GET | `{adapterApiUrl}/templates` | 取得 vSphere Template | 無 body | `records[].vm_ref`、`name`、`guest_id`、`cpu_count`、`memory_bytes`、`disk_total_bytes` |
 
-#### 5.4.2 上下行範例
+#### 6.5.2 上下行範例
 
 **上行 Request 範例：**
 
 ```http
-GET {baseUrl}/templates
+GET {adapterApiUrl}/templates
 Authorization: Bearer <masked>
 Accept: application/json
 ```
@@ -294,15 +513,27 @@ Accept: application/json
     {
       "vm_ref": "vm-100",
       "name": "Ubuntu-22.04-template",
+      "guest_os": "Red Hat Enterprise Linux 7 (64-bit)",
+      "guest_id": "rhel8_64Guest",
+      "cluster_ref": "domain-c8",
+      "cluster_name": "PPMGT01",
+      "host_ref": "host-1003",
+      "host_name_runtime": "ppesxi014",
       "cpu_count": 2,
-      "memory_gib": 4,
-      "disk_total_gib": 50
+      "memory_bytes": 8589934592,
+      "disk_total_bytes": 64424509440,
+      "network_refs": [
+        "network-28"
+      ],
+      "network_names": [
+        "vSwitch_10.254.10.X"
+      ],
     }
   ]
 }
 ```
 
-#### 5.4.3 掛載點輸出
+#### 6.5.3 掛載點輸出
 
 | 標準輸出欄位（VM Catalog Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
@@ -310,22 +541,22 @@ Accept: application/json
 | `name` | `name` | 必填；Template 名稱 |
 | `default_cpu` | `cpu_count` | 需對齊基礎單位 (Millicores) |
 | `default_memory_bytes` | `memory_bytes` | 介接服務轉出的 **Bytes** |
-| `default_disk_bytes` | `disk_capacity_bytes` | 原始單位即為 **Bytes** |
+| `default_disk_bytes` | `disk_total_bytes` | 原始單位即為 **Bytes** |
 
-### 5.5 同步 VM 清單
+### 6.6 同步 VM 清單
 
-#### 5.5.1 API 清單
+#### 6.6.1 API 清單
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{baseUrl}/vms` | 取得 vSphere VM inventory | 無 body | `records[].vm_ref`、`name`、`cluster_ref`、`power_state`、`cpu_count`、`memory_gib`、`disk_total_gib`、`primary_ip`、`ipv4s`、`nics`、`disks` |
+| 1 | GET | `{adapterApiUrl}/vms` | 取得 vSphere VM inventory | 無 body | `records[].vm_ref`、`name`、`cluster_ref`、`power_state`、`cpu_count`、`memory_bytes`、`disk_total_bytes`、`primary_ip`、`nics`、`disks` |
 
-#### 5.5.2 上下行範例
+#### 6.6.2 上下行範例
 
 **上行 Request 範例：**
 
 ```http
-GET {baseUrl}/vms
+GET {adapterApiUrl}/vms
 Authorization: Bearer <masked>
 Accept: application/json
 ```
@@ -338,25 +569,40 @@ Accept: application/json
     {
       "vm_ref": "vm-200",
       "name": "web-server-01",
-      "cluster_ref": "domain-c1",
+      "host_name": "dbtest",
       "power_state": "poweredOn",
+      "guest_os": "Red Hat Enterprise Linux 8 (64-bit)",
+      "guest_id": "rhel8_64Guest",
+      "cluster_ref": "domain-c1",
+      "cluster_ref": "domain-c8",
+      "cluster_name": "PPMGT01",
+      "host_ref": "host-1006",
+      "host_name_runtime": "ppesxi018",
       "cpu_count": 4,
-      "memory_gib": 8,
-      "disk_total_gib": 100,
+      "memory_bytes": 8589934592,
+      "disk_total_bytes": 64424509440,
       "primary_ip": "192.168.1.100",
-      "ipv4s": ["192.168.1.100"],
+      "network_refs": [
+        "network-100"
+      ],
+      "network_names": [
+        "vSwitch_192.168.1.X"
+      ],
       "nics": [
         {
+          "device_ref": 4000,
           "label": "Network adapter 1",
           "network_ref": "network-100",
-          "network_name": "192.168.1.X",
+          "network_name": "vSwitch_192.168.1.X",
           "ipv4s": ["192.168.1.100"]
         }
       ],
       "disks": [
         {
+          "disk_ref": 2000,
           "label": "Hard disk 1",
-          "capacity_gib": 100
+          "capacity_bytes": 64424509440,
+          "thin_provisioned": true
         }
       ]
     }
@@ -364,7 +610,7 @@ Accept: application/json
 }
 ```
 
-#### 5.5.3 掛載點輸出
+#### 6.6.3 掛載點輸出
 
 | 標準輸出欄位（VM Inventory Result） | Provider 欄位 | 重要備註 |
 | --- | --- | --- |
@@ -373,9 +619,9 @@ Accept: application/json
 | `status` | `records[].power_state` | 必填；需先轉成 HCM 標準狀態（如 `poweredOn` -> `running`） |
 | `cpu` | `records[].cpu_count` | 需對齊基礎單位 (Millicores) |
 | `ram` | `records[].memory_bytes` | 介接服務轉出的 **Bytes** |
-| `disk` | `records[].disk_capacity_bytes` | 原始單位即為 **Bytes** |
+| `disk` | `records[].disk_total_bytes` | 原始單位即為 **Bytes** |
 | `ip` | `records[].primary_ip` | 主要 IP |
-| `hostname` | `records[].name` 或 guest hostname（若有） | 無獨立 hostname 欄位時可回退名稱 |
+| `hostname` | `records[].name` 或 `host_name`（若有） | 無獨立 hostname 欄位時可回推名稱 |
 | `nics` | `records[].nics` | 解析 network 名稱與 `ipv4s` |
 | `disks` | `records[].disks` | 取各 disk 容量 |
 | `tags` | vSphere custom attributes（若有） | 無值可留空 |
@@ -383,7 +629,123 @@ Accept: application/json
 | `ref.name` | `name` | 備援識別 |
 | `ref.cloud_connection_id` | Connection ID | 隔離不同連線的 VM |
 
-## 6. 單位換算與狀態映射
+### 6.7 取得 VM Metrics
+
+對指定的多台 VM 一次取得即時運行指標（CPU / Memory 使用率、CPU MHz 用量、Memory MB 用量、Guest OS 各 mount point 的 disk 使用率）。HCM 用於 VM 詳情頁的即時指標、Project / System 維度的資源使用儀表板。
+
+本 endpoint 為 vSphere-specific 擴充，**02 規範目前無對應標準掛載點**（§2.1 不會有對應列）；HCM 落地時依需要把 MB / MHz 換算成 Bytes / Millicores（單位換算見 §7）。
+
+#### 6.7.1 API 清單
+
+| 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | POST | `{adapterApiUrl}/vms/metrics` | 批次取得指定 VM 即時 metrics | JSON body `{ "vm_refs": string[] }` | `records[]`（成功取得 metrics 的 VM）、`not_found[]`（vm_refs 中找不到對應 VM 的 ID） |
+
+錯誤回應沿用 §6 章首通用 schema：`401`（token 問題）／`502 vcenter_unreachable`（vCenter 不可達）。
+
+#### 6.7.2 上下行範例
+
+**上行 Request 範例：**
+
+```http
+POST {adapterApiUrl}/vms/metrics
+Authorization: Bearer <masked>
+Content-Type: application/json
+
+{
+  "vm_refs": ["vm-178750", "vm-178751", "vm-9999"]
+}
+```
+
+**下行 Response 範例：**
+
+```json
+{
+  "records": [
+    {
+      "vm_ref": "vm-178750",
+      "instance_uuid": "50376174-e478-c166-fb9e-5a10e2a1f9a3",
+      "name": "VMware-SHD-4.0.3-23166264_10.252.10.93",
+      "power": "poweredOn",
+      "on": true,
+      "tools_ok": true,
+      "cpu_pct": 0.74,
+      "mem_pct": 2.00,
+      "cpu_mhz": 65,
+      "total_mhz": 8776,
+      "mem_usage_mb": 327,
+      "mem_total_mb": 16384,
+      "guest_disks": [
+        {
+          "path": "/",
+          "filesystem_type": "ext4",
+          "capacity_bytes": 252513021952,
+          "free_bytes": 231601471488,
+          "used_bytes": 20911550464,
+          "used_pct": 8.28
+        },
+        {
+          "path": "/boot",
+          "filesystem_type": "ext4",
+          "capacity_bytes": 510873600,
+          "free_bytes": 432705536,
+          "used_bytes": 78168064,
+          "used_pct": 15.30
+        },
+        {
+          "path": "/boot/efi",
+          "filesystem_type": "vfat",
+          "capacity_bytes": 10446848,
+          "free_bytes": 8421376,
+          "used_bytes": 2025472,
+          "used_pct": 19.39
+        }
+      ]
+    }
+  ],
+  "not_found": ["vm-9999"]
+}
+```
+
+即使所有 vm_refs 都找到，`not_found` 仍回 `[]`（schema 穩定，HCM 不必判斷欄位是否存在）。
+
+#### 6.7.3 欄位語意
+
+| 欄位 | 業務含義 | 備註 |
+| --- | --- | --- |
+| `vm_ref` | vSphere VM reference | 對應 §6.6 `vm_ref` |
+| `instance_uuid` | vSphere `config.instanceUuid` | 跨 vCenter 唯一 |
+| `name` | VM 名稱 |  |
+| `power` | vSphere 原生 power state | `poweredOn` / `poweredOff` / `suspended` |
+| `on` | `power == poweredOn` 簡化布林 | `true` / `false` |
+| `tools_ok` | VMware Tools 安裝且可用 | **`false` 時 `guest_disks` 為空**；`mem_usage_mb` / `mem_pct` 不受影響 |
+| `cpu_pct` | VM CPU 使用率 | 百分比，四捨五入到小數點後 2 位 |
+| `mem_pct` | VM memory 使用率（host quickStats 視角） | 百分比，2 位小數；= `mem_usage_mb / mem_total_mb * 100` |
+| `cpu_mhz` | VM 當下 CPU 用量 | **單位 MHz**（vSphere 原生） |
+| `total_mhz` | VM CPU 配額上限 | **單位 MHz** |
+| `mem_usage_mb` | VM memory 用量 | **單位 MB**；來源 `vm.summary.quickStats.guestMemoryUsage`，**不需 VMware Tools 也有值** |
+| `mem_total_mb` | VM 配置 memory 總量 | **單位 MB** |
+| `guest_disks[]` | Guest OS 各 mount point 的 disk 使用 | 取自 VMware Tools；**`tools_ok: false` 時為空陣列** |
+| `guest_disks[].path` | mount path | 例 `/`、`/boot` |
+| `guest_disks[].filesystem_type` | filesystem 類型 | 例 `ext4`、`vfat` |
+| `guest_disks[].capacity_bytes` | filesystem 容量 | **單位 Bytes** |
+| `guest_disks[].free_bytes` | 剩餘可用 | **單位 Bytes** |
+| `guest_disks[].used_bytes` | 已用 | **單位 Bytes** |
+| `guest_disks[].used_pct` | 使用率 | 百分比，2 位小數 |
+
+caveats：
+
+- **單位不一致**：`cpu_mhz` / `total_mhz` 為 MHz、`mem_usage_mb` / `mem_total_mb` 為 MB、`guest_disks` 為 Bytes。違反 §7「持久層 Millicores / Bytes」基線；本節 spec 記錄 Adapter 實際回傳格式，HCM 端在落地時依需要換算。
+- **`tools_ok: false` 影響範圍**：僅影響 `guest_disks`（無 tools 時為空陣列）。`cpu_*`、`mem_usage_mb`、`mem_pct`、`mem_total_mb`、`power`、`on` 等皆來自 vSphere quickStats / config，不受 VMware Tools 狀態影響。
+- **`*_pct` 取捨**：所有百分比欄位由 Adapter 端取小數點後第 2 位四捨五入，HCM 端不必再處理。
+
+#### 6.7.4 與其他章節關係
+
+- 本 endpoint 為 vSphere-specific 擴充，02 規範未列為標準掛載點；§2.1 不會有對應列。後續若 02 規範擴出「VM Metrics 查詢」掛載點，再回頭補 §2 勾稽。
+- 部分欄位概念與 §6.6 同步 VM 清單重疊（`vm_ref` / `name` / `power`），但 §6.6 是 inventory（VM 配置），§6.7 是 metrics（運行時即時值），兩節分工明確：靜態資料同步用 §6.6，動態指標用 §6.7。
+- 單位換算（MB → Bytes / MHz → Millicores）參考 §7「單位換算與狀態映射」。
+
+## 7. 單位換算與狀態映射
 
 | 項目 | vSphere 單位 / 狀態 | HCM 表示 | 規則 |
 | --- | --- | --- | --- |
@@ -395,7 +757,7 @@ Accept: application/json
 | power_state | poweredOn | RUNNING / running | 執行中 |
 | power_state | 其他 | STOPPED / stopped | 非 poweredOn 先視為停止 |
 
-## 7. 限制與待確認
+## 8. 限制與待確認
 
 | 項目 | 說明 |
 | --- | --- |
@@ -405,75 +767,11 @@ Accept: application/json
 | Network CIDR | CIDR 目前可能由名稱推導，推導不到時需管理者補齊 |
 | Storage total | 介接資料以 `total_storage_bytes` 為準；若來源無法完整計算 datastore capacity，需以介接服務可取得資料呈現 |
 
-## 8. 附錄：vSphere Inventory 介接服務規格 (Integration SDK Specification)
+## 9. 附錄：vSphere Inventory 介接服務規格 (Integration SDK Specification)
 
-vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於處理的 JSON REST API。本章節定義其 API 呼叫範例、底層 SDK 介接邏輯與資料映射規格。
+vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於處理的 JSON REST API。本章節定義 Adapter 介接服務的底層 SDK 邏輯與資料映射規格；API 上下行範例為單一事實來源，請見 §6.3–6.6。
 
-### 8.1 介接呼叫範例 (Integration API Examples)
-
-本節展示 HCM Backend 呼叫介接服務取得四類核心資源的標準 JSON 範例。這是開發者對接時的主要參考依據。
-
-#### 8.1.1 同步資源池 (Clusters)
-- **Endpoint**: `GET /clusters`
-- **Response Record:**
-```json
-{
-  "cluster_ref": "domain-c1",
-  "name": "Cluster-Prod",
-  "total_cpu_mhz": 80000,
-  "used_cpu_mhz": 24000,
-  "total_memory_bytes": 549755813888,
-  "used_memory_bytes": 137438953472,
-  "total_storage_bytes": 2199023255552,
-  "free_storage_bytes": 1099511627776,
-  "used_storage_bytes": 1099511627776,
-  "uncommitted_storage_bytes": 412316860416
-}
-```
-
-#### 8.1.2 同步網路 (Networks)
-- **Endpoint**: `GET /networks`
-- **Response Record:**
-```json
-{
-  "network_ref": "network-100",
-  "name": "192.168.1.X",
-  "type": "DistributedVirtualPortgroup",
-  "vlan": 101,
-  "cluster_refs": ["domain-c1"]
-}
-```
-
-#### 8.1.3 同步虛擬機 (VMs)
-- **Endpoint**: `GET /vms`
-- **Response Record:**
-```json
-{
-  "vm_ref": "vm-200",
-  "name": "web-server-01",
-  "power_state": "poweredOn",
-  "cpu_count": 4,
-  "memory_bytes": 8589934592,
-  "primary_ip": "192.168.1.100",
-  "disk_capacity_bytes": 107374182400,
-  "nics": [{ "network_name": "192.168.1.X", "ipv4s": ["192.168.1.100"] }]
-}
-```
-
-#### 8.1.4 同步範本 (Templates)
-- **Endpoint**: `GET /templates`
-- **Response Record:**
-```json
-{
-  "vm_ref": "vm-450",
-  "name": "ubuntu-22-template",
-  "cpu_count": 2,
-  "memory_bytes": 2147483648,
-  "disk_capacity_bytes": 53687091200
-}
-```
-
-### 8.2 連線生命週期與會話管理 (Connection & Session - SDK)
+### 9.1 連線生命週期與會話管理 (Connection & Session - SDK)
 
 介接服務底層透過 `pyVmomi` 的 `SmartConnect` 與 vCenter 建立持久連線。
 
@@ -484,32 +782,33 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 | **安全性** | `ssl._create_unverified_context()` | 若 `VCENTER_INSECURE` 為 true，則忽略 SSL 憑證驗證（適用於測試環境）。 |
 | **自動清理** | `atexit.register(Disconnect, si)` | 服務關閉時自動向 vCenter 登出並釋放 Session 資源。 |
 
-### 8.3 資料檢索與映射規格 (Retrieval & Mapping - SDK Logic)
+### 9.2 資料檢索與映射規格 (Retrieval & Mapping - SDK Logic)
 
 本節定義介接服務如何將 vSphere 原始物件屬性檢索並轉換為上述 API 欄位。
 
-#### 8.3.1 檢索模式
+#### 9.2.1 檢索模式
 為確保效能，採用 **ContainerView** 模式進行批次檢索：
 - **指令**：`content.viewManager.CreateContainerView(rootFolder, [vim.Type], recursive=True)`。
 - **目標**：`ClusterComputeResource` (資源池)、`Network` (網路)、`VirtualMachine` (VM/Template)。
 
-#### 8.3.2 Cluster (資源池) 映射
+#### 9.2.2 Cluster (資源池) 映射
 - **關鍵邏輯**：
     - **Storage**：遍歷 `cluster.datastore` 成員，手動加總 `capacity`、`freeSpace`、`uncommitted`，並輸出實際使用資料。
 
 | API 欄位 | SDK 屬性路徑 | 說明 |
 |---|---|---|
 | `cluster_ref` | `_moId` | vSphere 內部唯一識別碼 |
-| `total_cpu_mhz` | `summary.totalCpu` | 叢集總 CPU 頻率 |
-| `used_cpu_mhz` | `summary.usageSummary.cpuUsageMHz` | 需啟用 DRS 始可精確統計 |
-| `total_memory_bytes` | `summary.totalMemory` | 原始記憶體 Bytes |
-| `used_memory_bytes` | `summary.usageSummary.memUsageMB` | 介接服務轉為 Bytes (MiB * 1024^2) |
+| `total_cpu_mhz` | `cluster.summary.totalCpu` | 叢集總 CPU 頻率 |
+| `used_cpu_mhz` | `cluster.resourcePool.summary.quickStats.overallCpuUsage` | 需啟用 DRS 始可精確統計 |
+| `total_memory_bytes` | `cluster.summary.totalMemory` | 原始記憶體 Bytes |
+| `used_memory_bytes` | `cluster.resourcePool.summary.quickStats.guestMemoryUsage` | 介接服務轉為 Bytes (MiB * 1024^2) |
 | `total_storage_bytes` | `cluster.datastore[].summary.capacity` 加總 | Datastore 總容量 Bytes |
 | `free_storage_bytes` | `cluster.datastore[].summary.freeSpace` 加總 | Datastore 剩餘容量 Bytes |
 | `used_storage_bytes` | `total_storage_bytes - free_storage_bytes` | Datastore 實際已使用容量 Bytes |
 | `uncommitted_storage_bytes` | `cluster.datastore[].summary.uncommitted` 加總 | Thin provisioning 尚未實際寫入但已承諾容量 Bytes |
+| `provisioned_storage_bytes` | `used_storage_bytes` + `uncommitted_storage_bytes` |  |
 
-#### 8.3.3 Network (網路) 映射
+#### 9.2.3 Network (網路) 映射
 - **關鍵邏輯**：
     - **叢集歸屬**：遍歷 `host` 參照並透過 `host.parent` 向上溯源至 `vim.ClusterComputeResource`。
 
@@ -518,7 +817,7 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 | `network_ref` | `_moId` | 網路物件識別碼 |
 | `vlan` | `config.defaultPortConfig.vlan.vlanId` | 僅分散式交換機支援 |
 
-#### 8.3.4 VM & Template (虛擬機與範本) 映射
+#### 9.2.4 VM & Template (虛擬機與範本) 映射
 - **關鍵邏輯**：
     - **類型區分**：依據 `config.template` (Boolean) 分流至 `/templates` (True) 或 `/vms` (False)。
     - **IP 取得**：讀取 `guest.ipAddress` (需安裝 VMware Tools)。
@@ -527,10 +826,10 @@ vSphere 介接服務負責將 vCenter 原始的 SOAP 介面轉化為 HCM 易於�
 |---|---|---|
 | `vm_ref` | `_moId` | 虛擬機識別碼 |
 | `memory_bytes` | `summary.config.memorySizeMB` | 介接服務轉為 Bytes (MiB * 1024^2) |
-| `disk_capacity_bytes` | `VirtualDisk.capacityInBytes` | 總磁碟容量 Bytes (Fallback to capacityInKB) |
+| `disk_total_bytes` | `config.device(VirtualDisk).capacityInBytes` | 總磁碟容量 Bytes (Fallback to capacityInKB) |
 | `is_template` | `config.template` | **辨識關鍵**：True 為範本，False 為一般 VM |
 
-### 8.4 業務約束與限制 (Constraints)
+### 9.3 業務約束與限制 (Constraints)
 
 - **VMware Tools 依賴**：虛擬機的詳細 IP 資訊高度依賴於 Guest OS 內安裝的 VMware Tools。
 - **DRS 依賴**：資源池的「已使用資源」指標需在 vCenter 啟用 DRS 才能精確統計。
