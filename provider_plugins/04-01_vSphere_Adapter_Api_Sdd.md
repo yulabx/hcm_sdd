@@ -299,7 +299,7 @@ token 有效但 vCenter 不可達(HTTP 502);body 額外帶 health 欄位,讓 HCM
 | URL | `{adapterApiUrl}/clusters` |
 | 授權 | Bearer |
 | 上行 | 無 body |
-| 下行 | `200 { records: [...] }` |
+| 下行 | `200 { count, records: [...] }` |
 
 **上行 Request 範例:**
 
@@ -313,6 +313,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "cluster_ref": "domain-c1",
@@ -347,6 +348,8 @@ Accept: application/json
 | `uncommitted_storage_bytes` | thin provisioning 已承諾未寫入 | `cluster.datastore[].summary.uncommitted` 加總 | **Bytes** |
 | `provisioned_storage_bytes` | 已配置總量 | `used_storage_bytes + uncommitted_storage_bytes` | **Bytes** |
 
+> `count`(top-level)= `records` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
+
 ### 6.5 同步 Network(GET /networks)
 
 以 ContainerView 檢索 `Network`,透過 `host.parent` 向上溯源至所屬 Cluster(見 §9.2.3)。
@@ -357,7 +360,7 @@ Accept: application/json
 | URL | `{adapterApiUrl}/networks` |
 | 授權 | Bearer |
 | 上行 | 無 body |
-| 下行 | `200 { records: [...] }` |
+| 下行 | `200 { count, records: [...] }` |
 
 **上行 Request 範例:**
 
@@ -371,6 +374,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "network_ref": "network-100",
@@ -391,6 +395,8 @@ Accept: application/json
 | `cluster_refs` | 隸屬的 Cluster 清單 | `host.parent` 溯源至 `ClusterComputeResource` 的 `_moId` | 陣列 |
 | `cluster_names` | 對應 Cluster 名稱 | 同上對應 `cluster.name` | 陣列 |
 
+> `count`(top-level)= `records` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
+
 > CIDR / gateway 由 `name` 推導(由 HCM 端處理);分散式交換機 VLAN(`config.defaultPortConfig.vlan.vlanId`)僅 DVS 支援,目前不納入 `records[]`。
 
 ### 6.6 同步 Template(GET /templates)
@@ -403,7 +409,7 @@ Accept: application/json
 | URL | `{adapterApiUrl}/templates` |
 | 授權 | Bearer |
 | 上行 | 無 body |
-| 下行 | `200 { records: [...] }` |
+| 下行 | `200 { count, records: [...] }` |
 
 **上行 Request 範例:**
 
@@ -417,6 +423,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "vm_ref": "vm-100",
@@ -452,6 +459,8 @@ Accept: application/json
 | `disk_total_bytes` | 總磁碟容量 | `config.device(VirtualDisk).capacityInBytes` 加總(fallback `capacityInKB`) | **Bytes** |
 | `network_refs` / `network_names` | 連接的 Network | nic backing portgroup `_moId` / `name` | 陣列 |
 
+> `count`(top-level)= `records` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
+
 ### 6.7 同步 VM 清單(GET /vms)
 
 同 §6.6 來源,依 `config.template == False` 分流至本端點;IP 取自 `guest.ipAddress`(需 VMware Tools)。
@@ -462,7 +471,7 @@ Accept: application/json
 | URL | `{adapterApiUrl}/vms` |
 | 授權 | Bearer |
 | 上行 | 無 body |
-| 下行 | `200 { records: [...] }` |
+| 下行 | `200 { count, records: [...] }` |
 
 **上行 Request 範例:**
 
@@ -476,6 +485,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "vm_ref": "vm-200",
@@ -537,6 +547,8 @@ Accept: application/json
 
 > `power_state` 由 HCM 端轉為標準狀態(如 `poweredOn → running`)。
 
+> `count`(top-level)= `records` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
+
 ### 6.8 取得 VM Metrics(POST /vms/metrics)
 
 對指定的多台 VM 一次取得即時運行指標(CPU / Memory 使用率、CPU MHz、Memory MB、Guest OS 各 mount point 的 disk 使用)。為 vSphere-specific 擴充。
@@ -547,7 +559,7 @@ Accept: application/json
 | URL | `{adapterApiUrl}/vms/metrics` |
 | 授權 | Bearer |
 | 上行 | JSON body `{ "vm_refs": string[] }` |
-| 下行 | `200 { records: [...], not_found: [...] }`;`records[]` 為成功取得 metrics 的 VM,`not_found[]` 為查無對應的 vm_ref |
+| 下行 | `200 { count, not_found_count, records: [...], not_found: [...] }`;`records[]` 為成功取得 metrics 的 VM,`not_found[]` 為查無對應的 vm_ref;`count` / `not_found_count` 分別為兩者筆數 |
 
 **上行 Request 範例:**
 
@@ -571,6 +583,8 @@ Content-Type: application/json
 
 ```json
 {
+  "count": 1,
+  "not_found_count": 1,
   "records": [
     {
       "vm_ref": "vm-178750",
@@ -602,6 +616,8 @@ Content-Type: application/json
 ```
 
 > 即使所有 vm_refs 都找到,`not_found` 仍回 `[]`(schema 穩定,呼叫端不必判斷欄位是否存在)。
+>
+> `count` = `records` 筆數(成功取得 metrics 的 VM 數)、`not_found_count` = `not_found` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
 
 **`records[]` 欄位:**
 

@@ -364,7 +364,7 @@ token 有效但 vCenter 不可達（HTTP 502）；body 額外帶 health 欄位�
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{adapterApiUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes` |
+| 1 | GET | `{adapterApiUrl}/clusters` | 取得 Cluster / Resource Pool 清單與容量 | 無 body | `count`、`records[].cluster_ref`、`name`、`total_cpu_mhz`、`used_cpu_mhz`、`total_memory_bytes`、`used_memory_bytes`、`total_storage_bytes`、`free_storage_bytes`、`used_storage_bytes` |
 
 #### 6.3.2 上下行範例
 
@@ -380,6 +380,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "cluster_ref": "domain-c1",
@@ -397,6 +398,8 @@ Accept: application/json
   ]
 }
 ```
+
+> `count`（top-level）= `records` 筆數，由 Adapter 自動帶出，HCM 不必自行 `len()`。
 
 #### 6.3.3 掛載點輸出
 
@@ -444,7 +447,7 @@ cpu_allocatable_millicores = cpu_capacity_millicores * cpu_allocatable_overcommi
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{adapterApiUrl}/networks` | 取得 Network / Portgroup | 無 body | `records[].network_ref`、`name`、`cluster_refs`、`cluster_names` |
+| 1 | GET | `{adapterApiUrl}/networks` | 取得 Network / Portgroup | 無 body | `count`、`records[].network_ref`、`name`、`cluster_refs`、`cluster_names` |
 
 #### 6.4.2 上下行範例
 
@@ -460,6 +463,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "network_ref": "network-100",
@@ -470,6 +474,8 @@ Accept: application/json
   ]
 }
 ```
+
+> `count`（top-level）= `records` 筆數，由 Adapter 自動帶出，HCM 不必自行 `len()`。
 
 #### 6.4.3 掛載點輸出
 
@@ -493,7 +499,7 @@ Accept: application/json
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{adapterApiUrl}/templates` | 取得 vSphere Template | 無 body | `records[].vm_ref`、`name`、`guest_id`、`cpu_count`、`memory_bytes`、`disk_total_bytes` |
+| 1 | GET | `{adapterApiUrl}/templates` | 取得 vSphere Template | 無 body | `count`、`records[].vm_ref`、`name`、`guest_id`、`cpu_count`、`memory_bytes`、`disk_total_bytes` |
 
 #### 6.5.2 上下行範例
 
@@ -509,6 +515,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "vm_ref": "vm-100",
@@ -533,6 +540,8 @@ Accept: application/json
 }
 ```
 
+> `count`（top-level）= `records` 筆數，由 Adapter 自動帶出，HCM 不必自行 `len()`。
+
 #### 6.5.3 掛載點輸出
 
 | 標準輸出欄位（VM Catalog Result） | Provider 欄位 | 重要備註 |
@@ -549,7 +558,7 @@ Accept: application/json
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | GET | `{adapterApiUrl}/vms` | 取得 vSphere VM inventory | 無 body | `records[].vm_ref`、`name`、`cluster_ref`、`power_state`、`cpu_count`、`memory_bytes`、`disk_total_bytes`、`primary_ip`、`nics`、`disks` |
+| 1 | GET | `{adapterApiUrl}/vms` | 取得 vSphere VM inventory | 無 body | `count`、`records[].vm_ref`、`name`、`cluster_ref`、`power_state`、`cpu_count`、`memory_bytes`、`disk_total_bytes`、`primary_ip`、`nics`、`disks` |
 
 #### 6.6.2 上下行範例
 
@@ -565,6 +574,7 @@ Accept: application/json
 
 ```json
 {
+  "count": 1,
   "records": [
     {
       "vm_ref": "vm-200",
@@ -610,6 +620,8 @@ Accept: application/json
 }
 ```
 
+> `count`（top-level）= `records` 筆數，由 Adapter 自動帶出，HCM 不必自行 `len()`。
+
 #### 6.6.3 掛載點輸出
 
 | 標準輸出欄位（VM Inventory Result） | Provider 欄位 | 重要備註 |
@@ -639,7 +651,7 @@ Accept: application/json
 
 | 順序 | Method | URL | 用途 | 上行 | 下行取用欄位 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | POST | `{adapterApiUrl}/vms/metrics` | 批次取得指定 VM 即時 metrics | JSON body `{ "vm_refs": string[] }` | `records[]`（成功取得 metrics 的 VM）、`not_found[]`（vm_refs 中找不到對應 VM 的 ID） |
+| 1 | POST | `{adapterApiUrl}/vms/metrics` | 批次取得指定 VM 即時 metrics | JSON body `{ "vm_refs": string[] }` | `count`、`not_found_count`、`records[]`（成功取得 metrics 的 VM）、`not_found[]`（vm_refs 中找不到對應 VM 的 ID） |
 
 錯誤回應沿用 §6 章首通用 schema：`401`（token 問題）／`502 vcenter_unreachable`（vCenter 不可達）。
 
@@ -661,6 +673,8 @@ Content-Type: application/json
 
 ```json
 {
+  "count": 1,
+  "not_found_count": 1,
   "records": [
     {
       "vm_ref": "vm-178750",
@@ -708,6 +722,8 @@ Content-Type: application/json
 ```
 
 即使所有 vm_refs 都找到，`not_found` 仍回 `[]`（schema 穩定，HCM 不必判斷欄位是否存在）。
+
+> `count` = `records` 筆數（成功取得 metrics 的 VM 數）、`not_found_count` = `not_found` 筆數，由 Adapter 自動帶出，HCM 不必自行 `len()`。
 
 #### 6.7.3 欄位語意
 
