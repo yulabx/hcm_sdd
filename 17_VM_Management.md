@@ -455,7 +455,7 @@ VM Management 的 provider 差異不寫死在本文件。功能文件只列出�
 | Harvester | 支援 | 支援 | 支援 | 使用 Image；VM 建立使用 Allocation 已生效 namespace；不支援 AWS Security Group |
 | VMware Cloud Director | 不支援 | 不支援 | 不支援 | 目前以同步 VM 與檢視為主；Template 資料可作為 catalog 來源 |
 | AWS | 支援 | 支援 | 支援 | 使用 AMI、Instance Type、Subnet、Security Group；現行開發以 SDK 為主 |
-| vSphere | 不支援 | 不支援 | 不支援 | 目前以同步 VM 與檢視為主；Template 資料可作為 catalog 來源 |
+| vSphere | 支援 | 支援 | 支援 | 透過 vSphere Adapter clone-from-template 建立；開機（非同步）/ 關機（同步、需 VMware Tools）；Template 資料可作為 catalog 來源 |
 
 ## 8. 狀態與資料異動
 
