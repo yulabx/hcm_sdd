@@ -371,7 +371,7 @@ sequenceDiagram
     Driver->>DB: upsert Template / VM / NIC / Disk / Status
 ```
 
-### vSphere 3. Terraform 建立 VM
+### vSphere 3. Clone 建立 VM
 
 ```mermaid
 sequenceDiagram
@@ -380,32 +380,64 @@ sequenceDiagram
     participant Portal as 雲地整合平台
     participant Driver as vSphere Driver
     participant Adapter as vSphere Adapter API
-    participant TF as Terraform Runner
     participant vCenter as vCenter
     participant DB as 平台資料庫
 
-    User->>Portal: 建立 vSphere VM
+    User->>Portal: 建立 vSphere VM（選 template / cluster / network / cpu / memory）
     Portal->>DB: 檢查權限、Pool、Allocation 與配額
-    Portal->>Driver: createVm(template, network, cpu, memory, disk)
-    Driver->>Adapter: POST /vms/requests
-    Adapter->>TF: render tfvars / terraform plan
-    TF-->>Adapter: plan_hash / plan_summary / plan_text
-    Adapter-->>Driver: request_id / status=planned
-    Driver-->>Portal: 回傳建機計畫
-    Portal-->>User: 顯示 plan 摘要
+    Portal->>Driver: createVm(template, cluster, datastore, network, cpu, memory)
+    Driver->>Adapter: POST /cloneVM
+    Adapter->>vCenter: CloneVM_Task（placement / customize）
+    Adapter-->>Driver: 202 task_id / state=queued
+    Driver-->>Portal: 受理，建立中
 
-    User->>Portal: 確認建立
-    Portal->>Driver: confirmVmRequest(request_id, plan_hash)
-    Driver->>Adapter: POST /vms/requests/{id}/confirm
-    Adapter->>TF: terraform apply
-    TF->>vCenter: 建立 VM / Network / Disk
-    vCenter-->>TF: apply result
-    TF-->>Adapter: provider_vm_ref / result
-    Adapter-->>Driver: completed / failed
-    Driver-->>Portal: 建立結果
-    Portal->>Driver: syncVms(providerId, connId)
-    Driver->>Adapter: GET /vms
+    loop 輪詢直到完成
+        Driver->>Adapter: GET /tasks/{task_id}
+        Adapter->>vCenter: 讀取 Task 進度
+        Adapter-->>Driver: state running / success / error
+    end
+
+    Note over Driver,Adapter: success → result.vm_ref；error（含 DuplicateName）由 task 回報
+    Driver->>Adapter: GET /vms/{vm_ref}
+    Adapter-->>Driver: VM record（power_state / IP / NIC）
     Driver->>DB: 回填 VM refId / 狀態 / IP / NIC
+```
+
+### vSphere 4. VM 開機 / 關機
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as 使用者
+    participant Portal as 雲地整合平台
+    participant Driver as vSphere Driver
+    participant Adapter as vSphere Adapter API
+    participant vCenter as vCenter
+    participant DB as 平台資料庫
+
+    Note over User,DB: 開機（非同步 Task）
+    User->>Portal: 開機 VM
+    Portal->>Driver: powerOn(vm_ref)
+    Driver->>Adapter: POST /vms/{vm_ref}/powerOn
+    Adapter->>vCenter: PowerOnVM_Task
+    Adapter-->>Driver: 202 task_id
+    loop 輪詢
+        Driver->>Adapter: GET /tasks/{task_id}
+        Adapter-->>Driver: state running / success / error
+    end
+    Driver->>DB: 更新 VM 狀態
+
+    Note over User,DB: 關機（同步送訊號 + 輪詢確認）
+    User->>Portal: 關機 VM
+    Portal->>Driver: shutdown(vm_ref)
+    Driver->>Adapter: POST /vms/{vm_ref}/shutdown
+    Adapter->>vCenter: ShutdownGuest（需 VMware Tools）
+    Adapter-->>Driver: 200 power_state（可能仍 poweredOn）
+    loop 輪詢直到 poweredOff
+        Driver->>Adapter: GET /vms/{vm_ref}
+        Adapter-->>Driver: power_state
+    end
+    Driver->>DB: 更新 VM 狀態
 ```
 
 ## Provider 能力範圍
@@ -415,4 +447,4 @@ sequenceDiagram
 | Harvester | API Token / Nodes | Nodes / Longhorn | NAD / IPPool | VM Images | KubeVirt VM / VMI | KubeVirt VM | KubeVirt Status | KubeVirt Subresource |
 | hiCloud | OAuth Device Flow | VDC | Org VDC Network / VDC Group | vApp Template | VM Query | 不提供 | 同步檢視 | 不提供 |
 | AWS | DescribeRegions | VPC | Subnet / Security Group | AMI / Instance Type | EC2 / SSM | RunInstances | DescribeInstances | Start / Stop |
-| vSphere | Adapter /health | /clusters | /networks | /templates | /vms | Terraform request | Inventory 回填 | 依 Adapter 能力 |
+| vSphere | Adapter /health | /clusters | /networks | /templates | /vms | /cloneVM + /tasks | /vms/{vm_ref} 或 /tasks | /powerOn / /shutdown |

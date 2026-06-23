@@ -4,7 +4,7 @@
 
 與 vCenter 溝通的成熟方案是 Python 的 pyVmomi,但 HCM 主程式並非以 Python 實作。為了讓 HCM 能使用 pyVmomi 的能力,將 pyVmomi 包成一支獨立的 Python REST API,由 HCM 透過 HTTP 呼叫。
 
-此 REST API(以下稱 vSphere Adapter API）即 HCM 期望呼叫的「vSphere 介接 API」,提供 `/getToken`、`/health`、`/clusters`、`/networks`、`/templates`、`/vms`、`/vms/metrics` 等端點,除 `/getToken` 外皆以 `Authorization: Bearer <token>` 授權。本文件涵蓋:**token 如何產生、如何換回 vCenter 連線資訊**,以及各端點的上下行規格。
+此 REST API(以下稱 vSphere Adapter API）即 HCM 期望呼叫的「vSphere 介接 API」,提供 `/getToken`、`/health`、`/clusters`、`/networks`、`/templates`、`/vms`、`/vms/{vm_ref}`、`/vms/metrics`、`/cloneVM`、`/tasks/{task_id}`、`/vms/{vm_ref}/powerOn`、`/vms/{vm_ref}/shutdown` 等端點,除 `/getToken` 外皆以 `Authorization: Bearer <token>` 授權。本文件涵蓋:**token 如何產生、如何換回 vCenter 連線資訊**,以及各端點的上下行規格。
 
 | 項目 | 說明 |
 | --- | --- |
@@ -127,18 +127,27 @@ token 為 HS256 簽章的 JWT,payload 結構如下:
 
 | `error` | HTTP | 觸發時機 |
 | --- | --- | --- |
+| `clone_invalid_request` | 400 | `POST /cloneVM` 的 placement/network 名稱查無或撞名歧義 |
 | `missing_bearer` | 401 | 未帶 `Authorization: Bearer` header |
 | `token_expired` | 401 | JWT `exp` 過期 |
 | `token_invalid` | 401 | 驗章 / 解密 / payload 異常 |
 | `vcenter_unauthorized` | 401 | `/getToken` 時 vCenter 拒帳密(`InvalidLogin`) |
+| `vm_not_found` | 404 | `GET /vms/{vm_ref}`、`powerOn`/`shutdown` 指定的 vm_ref 查無對應 VM |
+| `task_not_found` | 404 | `GET /tasks/{task_id}` 指定的 task_id 查無對應 task |
+| `tools_unavailable` | 409 | `POST /vms/{vm_ref}/shutdown` 時 VM 無 VMware Tools,無法正常關機 |
+| `internal_error` | 500 | Adapter 內部未預期錯誤(含 pyvmomi 解析 vCenter 回應失敗、非預期 fault) |
 | `vcenter_unreachable` | 502 | vCenter network / DNS / timeout,token 本身仍有效 |
 
 呼叫端解讀規則:
 
+- **400**:請求內容錯(如 `POST /cloneVM` 給了不存在/撞名的 placement 名稱),修正 body 後重送。
 - **401**:auth 問題(token 過期、金鑰輪替、`/getToken` 帳密錯),HCM 應重新呼叫 `POST /getToken`。
+- **404**:指定資源不存在(如 `GET /vms/{vm_ref}` 查無該 VM、`GET /tasks/{task_id}` 查無 task),token 與 Adapter 都正常。
+- **409**:資源狀態衝突,當下無法執行(如 `shutdown` 對象無 VMware Tools),token 與 Adapter 都正常。
+- **500**:Adapter 內部未預期錯誤(如 pyvmomi 解析 vCenter 回應失敗、非預期 fault);body 仍為統一 `{error,message}`,細節記於 server log。重試未必有用,應洽維運查 log。
 - **502**:vCenter 端故障,token 與 Adapter 都正常,HCM **稍後重試即可,不必重新登入**。
 
-部分端點(如 `/health`、`/vms/metrics`)在 502 時會於 body 額外帶該端點專屬欄位,詳見各節。
+少數端點(目前僅 `/health`)在 502 時會於 body 額外帶該端點專屬欄位(見 §6.3);其餘端點(含 `/vms/metrics`)一律僅回統一 `{error,message}`。
 
 ### 6.1 API 清單
 
@@ -150,13 +159,16 @@ token 為 HS256 簽章的 JWT,payload 結構如下:
 | GET | `/networks` | Bearer | 同步 Network / Portgroup | §6.5 |
 | GET | `/templates` | Bearer | 同步 vSphere Template | §6.6 |
 | GET | `/vms` | Bearer | 同步 VM inventory | §6.7 |
+| GET | `/vms/{vm_ref}` | Bearer | 查詢單一 VM | §6.7 |
 | POST | `/vms/metrics` | Bearer | 批次取得指定 VM 即時 metrics | §6.8 |
-| POST | `/vms` | Bearer | 建立 VM(擴充預留,目前不支援) | — |
-| GET | `/tasks/{task_id}` | Bearer | 輪詢建立 VM 進度(擴充預留) | — |
+| POST | `/cloneVM` | Bearer | 從 template clone 出 VM(非同步) | §6.9 |
+| GET | `/tasks/{task_id}` | Bearer | 查詢非同步 task(clone / powerOn)進度 | §6.10 |
+| POST | `/vms/{vm_ref}/powerOn` | Bearer | VM 開機(非同步) | §6.11 |
+| POST | `/vms/{vm_ref}/shutdown` | Bearer | VM 正常關機(同步) | §6.12 |
 
-> 建立 VM 擴充預留:`POST /vms` body 帶 `template_id`、`name`、`cluster_ref`、`cpu`、`memory_gb`、`disk_gb`、`network_ref`;vCenter 建 VM 為非同步 Task,建議回 `202 { task_id }`,再由 `GET /tasks/{task_id}` 輪詢進度。規格目前將「建立 VM / 開關機」標記為不支援,上述兩列為日後擴充預留。
+> 建立 VM 採 **clone-from-template**(`POST /cloneVM`,§6.9):由現有 template clone 出新 VM,沿用 terraform 既驗證的 placement / 網路 / customize 流程。通用「空白建立 VM」與其他 task 類型暫不實作,日後擴充。
 
-> 以下 §6.2–§6.8 為各端點的詳細規格(上下行範例 + 輸入/輸出欄位語意);錯誤回應一律沿用 §6.0 通用 schema。
+> 以下 §6.2–§6.12 為各端點的詳細規格(上下行範例 + 輸入/輸出欄位語意);錯誤回應一律沿用 §6.0 通用 schema。
 
 ### 6.2 取得 Token(POST /getToken)
 
@@ -448,14 +460,14 @@ Accept: application/json
 
 | 欄位 | Adapter 回傳語意 | SDK 屬性來源(§9.2.4) | 單位/備註 |
 | --- | --- | --- | --- |
-| `vm_ref` | Template 識別碼 | `_moId` | |
+| `vm_ref` | 範本(VM)識別碼,即 VM 識別碼 | `_moId` | 同 §6.7 的 vm_ref |
 | `name` | Template 名稱 | `name` | |
-| `guest_os` | Guest OS 全名 | `summary.config.guestFullName` | |
-| `guest_id` | Guest OS 識別碼 | `summary.config.guestId` | |
+| `guest_os` | Guest OS 全名 | `config.guestFullName` | |
+| `guest_id` | Guest OS 識別碼 | `config.guestId` | |
 | `cluster_ref` / `cluster_name` | 所屬 Cluster | parent cluster `_moId` / `name` | |
 | `host_ref` / `host_name_runtime` | 所在實體 host | `runtime.host` 的 `_moId` / `name` | |
-| `cpu_count` | vCPU 數 | `summary.config.numCpu` | HCM 端乘 1000 換算 Millicores |
-| `memory_bytes` | 配置記憶體 | `summary.config.memorySizeMB`(MiB × 1024²) | **Bytes** |
+| `cpu_count` | vCPU 數 | `config.hardware.numCPU` | HCM 端乘 1000 換算 Millicores |
+| `memory_bytes` | 配置記憶體 | `config.hardware.memoryMB`(MiB × 1024²) | **Bytes** |
 | `disk_total_bytes` | 總磁碟容量 | `config.device(VirtualDisk).capacityInBytes` 加總(fallback `capacityInKB`) | **Bytes** |
 | `network_refs` / `network_names` | 連接的 Network | nic backing portgroup `_moId` / `name` | 陣列 |
 
@@ -537,8 +549,8 @@ Accept: application/json
 | `guest_os` / `guest_id` | Guest OS 全名 / 識別碼 | `config.guestFullName` / `config.guestId` | |
 | `cluster_ref` / `cluster_name` | 所屬 Cluster | parent cluster `_moId` / `name` | |
 | `host_ref` / `host_name_runtime` | 所在實體 host | `runtime.host` 的 `_moId` / `name` | |
-| `cpu_count` | vCPU 數 | `summary.config.numCpu` | HCM 端乘 1000 換算 Millicores |
-| `memory_bytes` | 配置記憶體 | `summary.config.memorySizeMB`(MiB × 1024²) | **Bytes** |
+| `cpu_count` | vCPU 數 | `config.hardware.numCPU` | HCM 端乘 1000 換算 Millicores |
+| `memory_bytes` | 配置記憶體 | `config.hardware.memoryMB`(MiB × 1024²) | **Bytes** |
 | `disk_total_bytes` | 總磁碟容量 | `config.device(VirtualDisk).capacityInBytes` 加總 | **Bytes** |
 | `primary_ip` | 主要 IP | `guest.ipAddress` | 需 VMware Tools |
 | `network_refs` / `network_names` | 連接的 Network | nic backing portgroup `_moId` / `name` | 陣列 |
@@ -548,6 +560,21 @@ Accept: application/json
 > `power_state` 由 HCM 端轉為標準狀態(如 `poweredOn → running`)。
 
 > `count`(top-level)= `records` 筆數,由 Adapter 自動帶出,呼叫端不必自行 `len()`。
+
+**查詢單一 VM(GET /vms/{vm_ref})**
+
+不帶 path param 的 `GET /vms` 列出全部;帶 `vm_ref`(VM 的 `_moId`,對應上表 `records[].vm_ref`)時改查單一 VM。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | GET |
+| URL | `{adapterApiUrl}/vms/{vm_ref}` |
+| 授權 | Bearer |
+| 上行 | 無 body |
+| 下行 | `200 { count, records: [...] }`,`records` 含命中的 1 筆;欄位與單位同上表 |
+
+下行格式刻意維持與 `GET /vms` 相同的 `{ count, records }` 包裝(`count == 1`),HCM 解析邏輯不變。
+查無對應 VM 時回 `404 { "error": "vm_not_found", "message": "<vm_ref> not found" }`。範本(template)的 moid 不會由本端點回傳(僅回 `config.template == False` 的 VM)。
 
 ### 6.8 取得 VM Metrics(POST /vms/metrics)
 
@@ -577,7 +604,7 @@ Content-Type: application/json
 
 | 欄位 | 必填 | 型別 | 說明 |
 | --- | --- | --- | --- |
-| `vm_refs` | 是 | string[] | 欲查詢的 VM reference 清單(對應 §6.7 `vm_ref`) |
+| `vm_refs` | 是 | string[] | 欲查詢的 **VM 識別碼**(vm_ref)清單(對應 §6.7 `vm_ref`) |
 
 **下行 Response 範例:**
 
@@ -623,17 +650,17 @@ Content-Type: application/json
 
 | 欄位 | Adapter 回傳語意 | 來源 | 單位/備註 |
 | --- | --- | --- | --- |
-| `vm_ref` | VM reference | `_moId` | 對應 §6.7 `vm_ref` |
-| `instance_uuid` | 跨 vCenter 唯一 UUID | `config.instanceUuid` | |
-| `name` | VM 名稱 | `name` | |
-| `power` | 原生 power state | `runtime.powerState` | `poweredOn` / `poweredOff` / `suspended` |
-| `on` | `power == poweredOn` 簡化布林 | 由 `power` 推導 | `true` / `false` |
-| `tools_ok` | VMware Tools 安裝且可用 | `guest.toolsStatus` | **`false` 時 `guest_disks` 為空** |
+| `vm_ref` | **VM 識別碼** | `_moId` | 對應 §6.7 `vm_ref` |
+| `instance_uuid` | 跨 vCenter 唯一 UUID | `summary.config.instanceUuid` | |
+| `name` | VM 名稱 | `summary.config.name` | |
+| `power` | 原生 power state | `summary.runtime.powerState` | `poweredOn` / `poweredOff` / `suspended` |
+| `on` | `power == poweredOn` 且有 quickStats 才為 true | 由 `power` 與 quickStats 推導 | `true` / `false` |
+| `tools_ok` | VMware Tools 安裝且可用 | `summary.guest.toolsRunningStatus`(`== guestToolsRunning`) | **`false` 時 `guest_disks` 為空** |
 | `cpu_pct` | VM CPU 使用率 | quickStats 換算 | %,2 位小數 |
 | `mem_pct` | VM memory 使用率 | `mem_usage_mb / mem_total_mb × 100` | %,2 位小數 |
-| `cpu_mhz` | 當下 CPU 用量 | `quickStats.overallCpuUsage` | **MHz** |
+| `cpu_mhz` | 當下 CPU 用量 | `summary.quickStats.overallCpuUsage` | **MHz** |
 | `total_mhz` | CPU 配額上限 | `runtime` / config 換算 | **MHz** |
-| `mem_usage_mb` | memory 用量 | `quickStats.guestMemoryUsage` | **MB**;不需 VMware Tools |
+| `mem_usage_mb` | memory 用量 | `summary.quickStats.guestMemoryUsage` | **MB**;不需 VMware Tools |
 | `mem_total_mb` | 配置 memory 總量 | `summary.config.memorySizeMB` | **MB** |
 | `guest_disks[]` | Guest OS 各 mount point 使用 | `guest.disk`(VMware Tools) | `tools_ok: false` 時為空陣列 |
 | `guest_disks[].path` | mount path | `guest.disk.diskPath` | 例 `/`、`/boot` |
@@ -648,6 +675,153 @@ caveats:
 - **單位不一致**:`cpu_mhz` / `total_mhz` 為 MHz、`mem_usage_mb` / `mem_total_mb` 為 MB、`guest_disks` 為 Bytes。本節記錄 Adapter 實際回傳格式,HCM 端依需要換算成 Millicores / Bytes。
 - **`tools_ok: false` 影響範圍**:僅影響 `guest_disks`(無 tools 時為空陣列);`cpu_*`、`mem_usage_mb`、`mem_pct`、`mem_total_mb`、`power`、`on` 來自 quickStats / config,不受影響。
 - **`*_pct` 取捨**:所有百分比由 Adapter 端取小數點後第 2 位四捨五入,呼叫端不必再處理。
+
+### 6.9 從 Template Clone VM(POST /cloneVM)
+
+由現有 template 非同步 clone 出新 VM(`CloneVM_Task`),移植自 terraform 既驗證的 placement / 網路 / Linux guest customization 流程(見 `clone_from_template.md`、`terraform_clone_migration.md`)。**不自建 job store**:直接把 vCenter 回的 `vim.Task` moref 當 `task_id`,送出後立刻回 `202`,後續以 §6.10 `GET /tasks/{task_id}` 追蹤。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | POST |
+| URL | `{adapterApiUrl}/cloneVM` |
+| 授權 | Bearer |
+| 上行 | JSON body(見下表;**不含連線與 scripts 欄位**) |
+| 下行 | `202 { task_id, state }`;placement/network 名稱查無或撞名 `400 clone_invalid_request`(error schema 見 §6.0) |
+
+**上行 Request 範例:**
+
+```http
+POST {adapterApiUrl}/cloneVM
+Authorization: Bearer <masked>
+Content-Type: application/json
+
+{
+  "template": "Terraform_template_20231223",
+  "datacenter": null,
+  "cluster": "PPMGT01",
+  "folder": "/PPMGT",
+  "datastore": "ESX_PPMGT01_G800_SAS_DS01",
+  "name": "ppdanova01",
+  "cpu": 8,
+  "memory": 32768,
+  "networks": [
+    { "network_name": "vSwitch_10.200.6.X", "ipv4_address": "10.200.6.55", "ipv4_netmask": 24 }
+  ],
+  "ipv4_gateway": "10.200.6.254",
+  "hostname": "ppdanova01",
+  "domain": "einvoice.nat.gov.tw",
+  "power_on": true
+}
+```
+
+**上行欄位:**
+
+| 欄位 | 必填 | 型別 | 預設 | 說明 |
+| --- | --- | --- | --- | --- |
+| `template` | 是 | string | — | 來源 template VM 名稱 |
+| `datacenter` | 否 | string \| null | `null` | datacenter 名稱, `null` 則由 cluster 沿 parent 鏈推導所屬 datacenter |
+| `cluster` | 是 | string | — | 目的 cluster 名稱 → `resourcePool` |
+| `folder` | 否 | string | `""` | folder名稱, 相對 datacenter `vmFolder` 的路徑;`""` = 根;需事先存在 |
+| `datastore` | 是 | string | — | 目的 datastore 名稱 |
+| `name` | 是 | string | — | 新 VM 名稱 |
+| `cpu` | 否 | int | 沿用 template | vCPU 數 |
+| `memory` | 否 | int | 沿用 template | 記憶體(**MB**) |
+| `networks` | 否 | array | `[]` | 每張卡一筆;最終 NIC 數 = 清單長度(與 template 對帳 edit/add/remove) |
+| `networks[].network_name` | 是(每筆) | string | — | port group 名稱(標準 / DVPG / OpaqueNetwork 皆可), 即 /networks 回應的 name |
+| `networks[].ipv4_address` | 是(每筆) | string | — | 固定 IP |
+| `networks[].ipv4_netmask` | 是(每筆) | int | — | CIDR 位元數(如 `24`),內部換算點分十進位 |
+| `ipv4_gateway` | 否 | string | — | 整台共用一個 gateway(只設在子網包含它的那張卡) |
+| `hostname` | 否 | string | — | guest hostname |
+| `domain` | 否 | string | — | DNS 網域,與 `hostname` 合成 FQDN |
+| `power_on` | 否 | bool | `true` | clone 後是否開機(開機才觸發 guest customization) |
+
+**下行 Response 範例(202):**
+
+```json
+{ "task_id": "task-104", "state": "queued" }
+```
+
+caveats:
+
+- **scripts 走環境變數,不進 body**:初始化 scripts(ssh key 注入)由部署層級的 `RUN_INIT_SCRIPTS` / `SCRIPT_GUEST_IDS` / `SCRIPT_FILE` / `SCRIPT_NAMES` 控制(兩道閘門:總開關 **且** template `guestId` 命中白名單才注入),避免 client 經 API 注入任意 shell。
+- **不先擋重名**:即使 `name` 撞名也先送出,由 §6.10 回 `state=error`(`DuplicateName`)。
+- **錯誤分流**:`400 clone_invalid_request` **僅**用於 placement/network 名稱(template/cluster/datastore/folder/network)查無或撞名歧義(client 可改 body 修正);scripts 部署設定錯(`SCRIPT_FILE` 缺區塊、LinuxPrep 不支援 scriptText)、vCenter 送出階段的 fault、pyvmomi 解析 vCenter 回應失敗等一律 `500 internal_error`;連線問題 `401 / 502`。
+- **假設 DRS 已開**:只給 `resourcePool`、不指定 host,交由 DRS 選機。
+
+### 6.10 查詢非同步 Task(GET /tasks/{task_id})
+
+查 clone(§6.9)/ powerOn(§6.11)送出的 `vim.Task` 即時狀態。`task_id` 即 task moref。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | GET |
+| URL | `{adapterApiUrl}/tasks/{task_id}` |
+| 授權 | Bearer |
+| 上行 | 無 body |
+| 下行 | `200 { task_id, state, progress?, result?, error? }`;task_id 查無 `404 task_not_found` |
+
+**下行 Response 範例:**
+
+```json
+// 進行中
+{ "task_id": "task-104", "state": "running", "progress": 45 }
+
+// 成功 —— result 帶新 VM 的 vm_ref 與 class type(電源 task 通常無 result)
+{ "task_id": "task-104", "state": "success", "progress": 100,
+  "result": { "vm_ref": "vm-106", "type": "VirtualMachine" } }
+
+// 失敗(含重名)—— 由這裡回報,不在送出階段先擋
+{ "task_id": "task-104", "state": "error",
+  "error": { "type": "DuplicateName", "message": "folder 內已有名為 'ppdanova01' 的 VM" } }
+```
+
+**下行欄位:**
+
+| 欄位 | Adapter 回傳語意 | 來源 | 備註 |
+| --- | --- | --- | --- |
+| `task_id` | task 識別碼 | task `_moId` | 同上行 |
+| `state` | task 狀態 | `task.info.state` | `queued` / `running` / `success` / `error` |
+| `progress` | 進度百分比 | `task.info.progress` | running 時有值,完成後常為 `null` |
+| `result` | 成功時的產出物件 | `task.info.result` | `{vm_ref, type}`;`vm_ref` = 新 VM 識別碼(同 §6.7 的 vm_ref),`type` 為類別(如 `VirtualMachine`);clone 才有,電源 task 通常無 |
+| `error` | 失敗時的 fault | `task.info.error` | `{type, message}` |
+
+### 6.11 VM 開機(POST /vms/{vm_ref}/powerOn)
+
+對指定 VM 送出 `PowerOnVM_Task`(非同步),立刻回 `202` + task_id,後續以 §6.10 追蹤。path param `vm_ref` 為 **VM 識別碼**,**僅接受 moref**(同 §6.7)。不先擋已開機:對已開機 VM 仍直接送出,`InvalidPowerState` 由 §6.10 回 `state=error`。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | POST |
+| URL | `{adapterApiUrl}/vms/{vm_ref}/powerOn` |
+| 授權 | Bearer |
+| 上行 | 無 body |
+| 下行 | `202 { task_id, state }`;vm_ref 查無 `404 vm_not_found` |
+
+**下行 Response 範例(202):**
+
+```json
+{ "task_id": "task-201", "state": "queued" }
+```
+
+### 6.12 VM 正常關機(POST /vms/{vm_ref}/shutdown)
+
+對指定 VM 送出 `ShutdownGuest`(**同步**、需 VMware Tools):只送出關機訊號即返回,**不等 OS 關完**,回當下 `power_state`。path param 與下行的 `vm_ref` 皆為 **VM 識別碼**,**僅接受 moref**(同 §6.7)。
+
+| 項目 | 說明 |
+| --- | --- |
+| Method | POST |
+| URL | `{adapterApiUrl}/vms/{vm_ref}/shutdown` |
+| 授權 | Bearer |
+| 上行 | 無 body |
+| 下行 | `200 { vm_ref, power_state }`;vm_ref 查無 `404 vm_not_found`;VM 無 Tools `409 tools_unavailable` |
+
+**下行 Response 範例(200):**
+
+```json
+{ "vm_ref": "vm-62", "power_state": "poweredOn" }
+```
+
+> `ShutdownGuest` 為同步送訊號、無對應 Task,回應的 `power_state` 是訊號剛送出當下的狀態(可能仍 `poweredOn`)。**要確認 VM 是否真的關機完成,呼叫端需自行輪詢 `GET /vms/{vm_ref}`(看回應的 `power_state`)或 `POST /vms/metrics`(看 `power`),直到變成 `poweredOff`**(此操作無對應 task 可查,故改以查詢端點輪詢)。
 
 ## 7. 金鑰輪替
 
@@ -938,4 +1112,5 @@ uvicorn main:app --host 0.0.0.0 --port 8080
 | token 長度 | 因含加密帳密,token 約 500–650 字元;確認反向代理 / log / HCM 儲存欄位皆可容納 |
 | vCenter 連線成本 | 第一版每次請求重連,單次 `SmartConnect` 約數百毫秒;高併發時再加連線快取 |
 | 容量單位換算 | cluster CPU(MHz)、Memory / Storage(GiB)等欄位換算需依實際 vCenter 環境校正 |
-| 建立 VM | 規格目前標示不支援,本文件 §6.1 API 清單(建立 VM 列)為擴充預留 |
+| 建立 VM | 已支援 **clone-from-template**(`POST /cloneVM`,§6.9);通用「空白建立 VM」與其他 task 類型仍為擴充預留 |
+| clone customization | guest customization / scriptText 須在真實 vCenter + 已開 `enable-custom-scripts` 的 template 上驗證;vcsim 不會真的套用 |
